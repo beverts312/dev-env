@@ -70,6 +70,8 @@ export type ClaudeSession = {
 
 export type TableId = 'review' | 'team' | 'mine' | 'jira' | 'workspaces'
 export type PrTableId = 'review' | 'team' | 'mine'
+// the settings, notes.dir and obsidian.dir, whose folders a new claude session can open in
+export type FolderRoot = 'notes' | 'obsidian'
 // the PR tables shown, with the starred PRs, which the browser keeps rather than the server
 export type PrViewId = PrTableId | 'starred'
 
@@ -225,6 +227,16 @@ export type TodoFields = {
 export type TodosData = { rows: Todo[] | null; error: string | null; dir: string }
 export type TodoDone = Done & { todo: Todo }
 
+// a person in people.dir/details.yml: its key in the people map, and its fields as text
+export type Person = { key: string } & Record<string, string | null>
+
+// a field a person can have, from the person schema when there is one
+export type PersonField = { name: string; required: boolean; choices: string[]; description: string }
+
+export type PeopleData = { rows: Person[] | null; error: string | null; dir: string; fields: PersonField[] }
+export type PersonData = { person: Person; fields: PersonField[] }
+export type PersonDone = Done & { person: Person }
+
 // the starred PRs as they are now: rows for those not merged, and the names of those merged
 export type StarredData = { rows: Pr[] | null; merged: string[]; error: string | null }
 
@@ -304,8 +316,10 @@ export const api = {
   openWorkspace: (name: string) => request<Done>('POST', `/workspaces/${segment(name)}/open`),
   openNotes: () => request<Done>('POST', '/notes/vscode'),
   openConfigs: () => request<Done>('POST', '/configs/vscode'),
-  notesFolders: () => request<{ folders: string[] }>('GET', '/notes/folders'),
-  newSession: (folder: string) => request<Done>('POST', `/notes/folders/${segment(folder)}/claude`),
+  openObsidian: () => request<Done>('POST', '/obsidian/open'),
+  folders: (root: FolderRoot) => request<{ folders: string[] }>('GET', `/${root}/folders`),
+  newSession: (root: FolderRoot, folder: string) =>
+    request<Done>('POST', `/${root}/folders/${segment(folder)}/claude`),
   openVscode: (name: string) => request<Done>('POST', `/workspaces/${segment(name)}/vscode`),
   createWorkspace: (fields: {
     name: string
@@ -343,6 +357,10 @@ export const api = {
   trashMail: (id: string) => request<Done>('POST', `/mail/${segment(id)}/trash`),
   mailAction: (id: string, ask: { action: string } | { prompt: string }) =>
     request<Done>('POST', `/mail/${segment(id)}/action`, ask),
+  people: () => request<PeopleData>('GET', '/people'),
+  person: (key: string) => request<PersonData>('GET', `/people/${segment(key)}`),
+  updatePerson: (key: string, fields: Record<string, string>) =>
+    request<PersonDone>('PUT', `/people/${segment(key)}`, { fields }),
   todos: (done = false) => request<TodosData>('GET', `/todos${done ? '?done=true' : ''}`),
   addTodo: (fields: TodoFields) => request<TodoDone>('POST', '/todos', fields),
   updateTodo: (id: string, fields: TodoFields) => request<TodoDone>('PUT', `/todos/${segment(id)}`, fields),

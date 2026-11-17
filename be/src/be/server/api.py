@@ -16,7 +16,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
-from be import claude_sessions, claude_usage, config, cursor_usage, gcal, github, gmail, jira, skill_pages, todo
+from be import claude_sessions, claude_usage, config, cursor_usage, gcal, github, gmail, jira, people, skill_pages, todo
 from be.commands import pr, ws
 from be.server import views
 from be.server.views import MINE_BUTTONS, SettingError
@@ -314,22 +314,46 @@ def open_notes() -> dict:
     return open_in_vscode("notes", notes, notes.is_dir(), "notes.dir")
 
 
-@router.get("/notes/folders")
-def notes_folders() -> dict:
-    """The folders directly in notes.dir, hidden ones left out."""
-    notes = notes_dir()
-    if not notes.is_dir():
-        raise ActionFailed(f"notes: {notes} not found; set notes.dir")
-    return {"folders": sorted(e.name for e in notes.iterdir() if e.is_dir() and not e.name.startswith("."))}
+@router.post("/obsidian/open")
+def open_obsidian() -> dict:
+    """Open obsidian.dir in Obsidian."""
+    value, _ = config.resolve("obsidian.dir")
+    try:
+        if not value:
+            raise click.ClickException("obsidian.dir is not set")
+        vault = Path(value).expanduser()
+        if not vault.is_dir():
+            raise click.ClickException(f"{vault} not found; set obsidian.dir")
+        ws.open_obsidian(vault)
+    except click.ClickException as e:
+        log.warning("opening obsidian failed: %s", e.format_message())
+        raise ActionFailed(f"obsidian: {e.format_message()}") from e
+    log.info("opened obsidian")
+    return {"message": f"opened {vault} in Obsidian"}
 
 
-@router.post("/notes/folders/{name}/claude")
-def notes_session(name: str, request: Request) -> dict:
-    """Open a cmux workspace running a new claude session in a folder of notes.dir."""
+def folder_root(what: str) -> Path:
+    """notes.dir or obsidian.dir, the directory whose folders the new session menu lists."""
+    setting = f"{what}.dir"
+    value, _ = config.resolve(setting)
+    if not value:
+        raise ActionFailed(f"{what}: {setting} is not set")
+    root = Path(value).expanduser()
+    if not root.is_dir():
+        raise ActionFailed(f"{what}: {root} not found; set {setting}")
+    return root
+
+
+def folders_in(what: str) -> dict:
+    root = folder_root(what)
+    return {"folders": sorted(e.name for e in root.iterdir() if e.is_dir() and not e.name.startswith("."))}
+
+
+def session_in(what: str, name: str, request: Request) -> dict:
     valid_name(name)
-    path = notes_dir() / name
+    path = folder_root(what) / name
     if name.startswith(".") or not path.is_dir():
-        raise HTTPException(400, f"{name} is not a notes folder")
+        raise HTTPException(400, f"{name} is not a {what} folder")
     with state(request).lock:
         try:
             window, _ = config.resolve("cmux.window")
@@ -342,6 +366,30 @@ def notes_session(name: str, request: Request) -> dict:
             raise ActionFailed(f"{name}: cmux could not open a workspace") from e
     log.info("opened claude in %s", name)
     return {"message": f"opened claude in {name}"}
+
+
+@router.get("/notes/folders")
+def notes_folders() -> dict:
+    """The folders directly in notes.dir, hidden ones left out."""
+    return folders_in("notes")
+
+
+@router.post("/notes/folders/{name}/claude")
+def notes_session(name: str, request: Request) -> dict:
+    """Open a cmux workspace running a new claude session in a folder of notes.dir."""
+    return session_in("notes", name, request)
+
+
+@router.get("/obsidian/folders")
+def obsidian_folders() -> dict:
+    """The folders directly in obsidian.dir, hidden ones left out."""
+    return folders_in("obsidian")
+
+
+@router.post("/obsidian/folders/{name}/claude")
+def obsidian_session(name: str, request: Request) -> dict:
+    """Open a cmux workspace running a new claude session in a folder of obsidian.dir."""
+    return session_in("obsidian", name, request)
 
 
 @router.post("/configs/vscode")
@@ -612,6 +660,53 @@ def delete_todo(ref: str, request: Request) -> dict:
             raise ActionFailed(e.format_message()) from e
     log.info("deleted todo %s", removed)
     return {"message": f"deleted {removed}"}
+
+
+@router.get("/people")
+def get_people() -> dict:
+    """The people in people.dir/details.yml, in file order, and their fields, or why they couldn't be read."""
+    out: dict = {"rows": None, "error": None, "dir": "", "fields": []}
+    try:
+        root = people.people_dir()
+        out["dir"] = str(root)
+        out["rows"] = people.list_people(root)
+        out["fields"] = people.fields(root)
+    except click.ClickException as e:
+        out["error"] = e.format_message()
+    except OSError as e:
+        out["error"] = f"could not read the people: {e.strerror or e}"
+    return out
+
+
+@router.get("/people/{key}")
+def get_person(key: str) -> dict:
+    root = people.people_dir()
+    try:
+        return {"person": people.get(root, key), "fields": people.fields(root)}
+    except click.ClickException as e:
+        if e.format_message() == f"no person {key}":
+            raise HTTPException(404, e.format_message()) from e
+        raise ActionFailed(e.format_message()) from e
+
+
+class PersonFields(BaseModel):
+    fields: dict[str, str | None]
+
+
+@router.put("/people/{key}")
+def update_person(key: str, body: PersonFields, request: Request) -> dict:
+    """Set the fields given; an empty one clears it."""
+    with state(request).lock:
+        try:
+            person = people.update(people.people_dir(), key, body.fields)
+        except click.ClickException as e:
+            log.warning("saving %s failed: %s", key, e.format_message())
+            raise ActionFailed(e.format_message()) from e
+        except OSError as e:
+            log.warning("saving %s failed: %s", key, e)
+            raise ActionFailed(f"could not save {key}: {e.strerror or e}") from e
+    log.info("saved person %s", key)
+    return {"message": f"saved {person.get('name') or key}", "person": person}
 
 
 @router.get("/config")

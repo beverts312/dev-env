@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient, type QueryKey } from '@tanstack/react-query'
 import { toast } from 'sonner'
 
-import { api, prName, type Done, type Pr, type TableId } from '@/lib/api'
+import { api, prName, type Done, type FolderRoot, type Pr, type TableId } from '@/lib/api'
 import { usePersistent } from '@/lib/store'
 
 export const tableKey = (table: TableId) => ['table', table] as const
@@ -97,9 +97,20 @@ export function useTodos(done = false) {
   return useQuery({ queryKey: [...todosKey, done], queryFn: () => api.todos(done) })
 }
 
-// The folders in notes.dir, read when the top bar's new session menu opens
-export function useNotesFolders(enabled: boolean) {
-  return useQuery({ queryKey: ['notes-folders'], queryFn: api.notesFolders, enabled })
+export const peopleKey = ['people'] as const
+
+// The people in people.dir/details.yml, read afresh from the file
+export function usePeople() {
+  return useQuery({ queryKey: peopleKey, queryFn: api.people })
+}
+
+export function usePerson(key: string) {
+  return useQuery({ queryKey: [...peopleKey, key], queryFn: () => api.person(key) })
+}
+
+// The folders in notes.dir or obsidian.dir, read when the top bar's new session menu opens
+export function useFolders(root: FolderRoot, enabled: boolean) {
+  return useQuery({ queryKey: ['folders', root], queryFn: () => api.folders(root), enabled })
 }
 
 export const sessionsKey = (workspace: string) => ['sessions', workspace] as const

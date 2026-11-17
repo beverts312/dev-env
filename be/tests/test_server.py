@@ -306,6 +306,23 @@ def test_open_notes(serve, tmp_path, monkeypatch):
     assert len(runs) == 1
 
 
+def test_open_obsidian(serve, tmp_path, monkeypatch):
+    c, _, _, _ = serve
+    runs = []
+    monkeypatch.setattr(ws.subprocess, "run", lambda args, **kw: runs.append(args) or ws.subprocess.CompletedProcess(args, 0, "", ""))
+    resp = c.post("/api/obsidian/open")
+    assert resp.status_code == 422 and "obsidian.dir is not set" in resp.json()["message"]
+    vault = tmp_path / "my vault"
+    vault.mkdir()
+    config.set_value("obsidian.dir", str(vault))
+    assert c.post("/api/obsidian/open").json() == {"message": f"opened {vault} in Obsidian"}
+    assert runs == [["open", f"obsidian://open?path={str(vault).replace('/', '%2F').replace(' ', '%20')}"]]
+    config.set_value("obsidian.dir", str(tmp_path / "nope"))
+    resp = c.post("/api/obsidian/open")
+    assert resp.status_code == 422 and "not found; set obsidian.dir" in resp.json()["message"]
+    assert len(runs) == 1
+
+
 def test_notes_folders(serve, tmp_path):
     c, _, _, _ = serve
     tmp_path = tmp_path / "notes"
@@ -318,6 +335,24 @@ def test_notes_folders(serve, tmp_path):
     config.set_value("notes.dir", str(tmp_path / "nope"))
     resp = c.get("/api/notes/folders")
     assert resp.status_code == 422 and "not found; set notes.dir" in resp.json()["message"]
+
+
+def test_obsidian_folders(serve, tmp_path, monkeypatch):
+    c, _, _, _ = serve
+    opened = []
+    monkeypatch.setattr(ws, "new_session", lambda cwd, model=None, window=None: opened.append(cwd))
+    resp = c.get("/api/obsidian/folders")
+    assert resp.status_code == 422 and "obsidian.dir is not set" in resp.json()["message"]
+    tmp_path = tmp_path / "obsidian"
+    for name in ("vault", "daily", ".obsidian"):
+        (tmp_path / name).mkdir(parents=True)
+    config.set_value("obsidian.dir", str(tmp_path))
+    assert c.get("/api/obsidian/folders").json() == {"folders": ["daily", "vault"]}
+    assert c.post("/api/obsidian/folders/daily/claude").json() == {"message": "opened claude in daily"}
+    assert opened == [tmp_path / "daily"]
+    for name in (".obsidian", "nope", ".."):
+        assert c.post(f"/api/obsidian/folders/{name}/claude").status_code in (400, 404)
+    assert len(opened) == 1
 
 
 def test_notes_session(serve, tmp_path, monkeypatch):
@@ -1079,3 +1114,76 @@ def test_skill_page_links(serve, finops):
     log.parent.mkdir(parents=True)
     log.write_text('{"type": "result", "result": "see https://claude.ai/artifact/abc-123", "is_error": false}\n')
     assert serve[0].get("/api/pages/finops").json()["links"] == ["https://claude.ai/artifact/abc-123"]
+
+
+DETAILS = """\
+# yaml-language-server: $schema=./scripts/details.schema.json
+people:
+  pat_lee:
+    name: Pat Lee
+    email: pat@acme.com
+    slack_id: null
+    role: dev
+    hire_date: '2021-05-17'
+teams:
+  core:
+    board_ids:
+      - "152"
+"""
+
+PERSON_SCHEMA = {
+    "$defs": {
+        "nullableString": {"type": ["string", "null"]},
+        "person": {
+            "required": ["name", "email", "slack_id", "role"],
+            "properties": {
+                "name": {"type": "string", "description": "Display name."},
+                "email": {"type": "string"},
+                "slack_id": {"$ref": "#/$defs/nullableString"},
+                "role": {"type": "string", "enum": ["dev", "lead"]},
+                "hire_date": {"type": "string"},
+                "title": {"type": "string"},
+            },
+        },
+    },
+}
+
+
+def test_people(serve, tmp_path, monkeypatch):
+    import json
+
+    c, _, _, _ = serve
+    monkeypatch.setenv("BE_PEOPLE_DIR", str(tmp_path))
+    resp = c.get("/api/people").json()
+    assert resp["rows"] is None and "details.yml not found; set people.dir" in resp["error"]
+    (tmp_path / "details.yml").write_text(DETAILS)
+    (tmp_path / "scripts").mkdir()
+    (tmp_path / "scripts" / "details.schema.json").write_text(json.dumps(PERSON_SCHEMA))
+    resp = c.get("/api/people").json()
+    assert resp["error"] is None and resp["dir"] == str(tmp_path)
+    assert resp["rows"] == [
+        {"key": "pat_lee", "name": "Pat Lee", "email": "pat@acme.com", "slack_id": None, "role": "dev", "hire_date": "2021-05-17"}
+    ]
+    assert [f["name"] for f in resp["fields"]] == ["name", "email", "slack_id", "role", "hire_date", "title"]
+    assert resp["fields"][3] == {"name": "role", "required": True, "choices": ["dev", "lead"], "description": ""}
+    assert c.get("/api/people/pat_lee").json()["person"]["name"] == "Pat Lee"
+    assert c.get("/api/people/nope").status_code == 404
+
+    # unchanged fields keep their quoting; only the edited lines change
+    resp = c.put("/api/people/pat_lee", json={"fields": {"name": "Pat Lee", "hire_date": "2021-05-17", "title": "Engineer", "role": "lead"}})
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["message"] == "saved Pat Lee" and resp.json()["person"]["title"] == "Engineer"
+    expected = DETAILS.replace("role: dev", "role: lead").replace("'2021-05-17'\n", "'2021-05-17'\n    title: Engineer\n")
+    assert (tmp_path / "details.yml").read_text() == expected
+    # an empty optional field is removed; an empty nullable required one becomes null
+    c.put("/api/people/pat_lee", json={"fields": {"title": "", "slack_id": ""}})
+    assert (tmp_path / "details.yml").read_text() == DETAILS.replace("role: dev", "role: lead")
+
+    for fields, message in (
+        ({"role": "boss"}, "role must be one of dev, lead"),
+        ({"name": " "}, "name is required"),
+        ({"shoe": "9"}, "unknown field 'shoe'"),
+    ):
+        resp = c.put("/api/people/pat_lee", json={"fields": fields})
+        assert resp.status_code == 422 and resp.json()["message"] == message
+    assert c.put("/api/people/nope", json={"fields": {}}).status_code == 422

@@ -1,4 +1,4 @@
-import { Eye, FolderGit2, Gauge, GitPullRequest, ListTodo, Mail, Settings, type LucideIcon } from 'lucide-react'
+import { Eye, FolderGit2, Gauge, GitPullRequest, ListTodo, Mail, Settings, Users, type LucideIcon } from 'lucide-react'
 
 import type { TableId } from '@/lib/api'
 
@@ -16,6 +16,7 @@ export const PAGES: { path: string; label: string; icon: LucideIcon; tables: Cou
   { path: '/reviews', label: 'reviews', icon: Eye, tables: ['review', 'team'], nav: 'prs' },
   { path: '/mail', label: 'mail', icon: Mail, tables: [], nav: 'tools' },
   { path: '/workspaces', label: 'workspaces', icon: FolderGit2, tables: ['workspaces'], nav: 'tools' },
+  { path: '/people', label: 'people', icon: Users, tables: [], nav: 'tools' },
   { path: '/usage', label: 'usage', icon: Gauge, tables: [], nav: 'footer' },
   { path: '/config', label: 'config', icon: Settings, tables: [], nav: 'footer' },
 ]
@@ -41,6 +42,6 @@ export const KEYS: [string, string][] = [
   ['c', 'collapse the table'],
   ['a', 'toggle filters'],
   ['/', 'search repo or title'],
-  ['t or 1–7', 'switch page'],
+  ['t or 1–8', 'switch page'],
   ['?', 'show these keys'],
 ]

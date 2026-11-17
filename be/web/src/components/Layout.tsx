@@ -3,6 +3,7 @@ import {
   ChevronsLeft,
   ChevronsRight,
   Folder,
+  Gem,
   Keyboard,
   Moon,
   NotebookPen,
@@ -45,9 +46,9 @@ import {
   SidebarTrigger,
   useSidebar,
 } from '@/components/ui/sidebar'
-import { useAction, useMeta, useNotesFolders, useTable } from '@/hooks/queries'
+import { useAction, useFolders, useMeta, useTable } from '@/hooks/queries'
 import { useKeyboardNav } from '@/hooks/useKeyboardNav'
-import { api, type PrTableId } from '@/lib/api'
+import { api, type FolderRoot, type PrTableId } from '@/lib/api'
 import { countTree, filterTree, prShown, usePrFilters, useTreePicks } from '@/lib/filters'
 import { KEYS, PAGES, type CountId, type NavSection } from '@/lib/pages'
 import { usePersistent } from '@/lib/store'
@@ -63,11 +64,14 @@ export function Layout() {
     label: p.name,
     icon: p.icon,
   }))
-  const page = [...PAGES, ...skillPages].find((p) => p.path === pathname)
+  // a page's own subpages, such as a person under /people, count as it
+  const at = (path: string) => pathname === path || (path !== '/' && pathname.startsWith(`${path}/`))
+  const page = [...PAGES, ...skillPages].find((p) => at(p.path))
   const notes = useAction(api.openNotes)
   const configs = useAction(api.openConfigs)
+  const obsidian = useAction(api.openObsidian)
   const navItems = (section: NavSection) =>
-    PAGES.filter((p) => p.nav === section).map((p) => <NavItem key={p.path} page={p} active={pathname === p.path} />)
+    PAGES.filter((p) => p.nav === section).map((p) => <NavItem key={p.path} page={p} active={at(p.path)} />)
 
   return (
     <SidebarProvider open={open} onOpenChange={setOpen}>
@@ -114,6 +118,10 @@ export function Layout() {
             <Button variant="ghost" size="sm" onClick={() => notes.mutate([])} className="text-muted-foreground">
               <NotebookPen />
               notes
+            </Button>
+            <Button variant="ghost" size="sm" onClick={() => obsidian.mutate([])} className="text-muted-foreground">
+              <Gem />
+              obsidian
             </Button>
             <Button variant="ghost" size="sm" onClick={() => configs.mutate([])} className="text-muted-foreground">
               <Settings2 />
@@ -238,10 +246,9 @@ function SkillIcon({ name }: { name: string }) {
   return <DynamicIcon name={(iconNames as string[]).includes(name) ? (name as IconName) : 'file-text'} />
 }
 
-// a new claude session, in a cmux workspace, in one of notes.dir's folders
+// a new claude session, in a cmux workspace, in one of notes.dir's or obsidian.dir's folders
 function NewSessionMenu() {
   const [open, setOpen] = useState(false)
-  const folders = useNotesFolders(open)
   const run = useAction(api.newSession)
   return (
     <DropdownMenu open={open} onOpenChange={setOpen}>
@@ -252,25 +259,36 @@ function NewSessionMenu() {
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
         <DropdownMenuLabel>new claude session in</DropdownMenuLabel>
-        <DropdownMenuSeparator />
-        {folders.isPending ? (
-          <DropdownMenuItem disabled>loading…</DropdownMenuItem>
-        ) : folders.error ? (
-          <DropdownMenuItem disabled className="text-destructive">
-            {folders.error.message}
-          </DropdownMenuItem>
-        ) : !folders.data.folders.length ? (
-          <DropdownMenuItem disabled>no folders</DropdownMenuItem>
-        ) : (
-          folders.data.folders.map((f) => (
-            <DropdownMenuItem key={f} onSelect={() => run.mutate([f])}>
-              <Folder />
-              {f}
-            </DropdownMenuItem>
-          ))
-        )}
+        <FolderItems root="notes" open={open} onPick={(f) => run.mutate(['notes', f])} />
+        <FolderItems root="obsidian" open={open} onPick={(f) => run.mutate(['obsidian', f])} />
       </DropdownMenuContent>
     </DropdownMenu>
+  )
+}
+
+function FolderItems({ root, open, onPick }: { root: FolderRoot; open: boolean; onPick: (folder: string) => void }) {
+  const folders = useFolders(root, open)
+  return (
+    <>
+      <DropdownMenuSeparator />
+      <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">{root}</DropdownMenuLabel>
+      {folders.isPending ? (
+        <DropdownMenuItem disabled>loading…</DropdownMenuItem>
+      ) : folders.error ? (
+        <DropdownMenuItem disabled className="text-destructive">
+          {folders.error.message}
+        </DropdownMenuItem>
+      ) : !folders.data.folders.length ? (
+        <DropdownMenuItem disabled>no folders</DropdownMenuItem>
+      ) : (
+        folders.data.folders.map((f) => (
+          <DropdownMenuItem key={f} onSelect={() => onPick(f)}>
+            <Folder />
+            {f}
+          </DropdownMenuItem>
+        ))
+      )}
+    </>
   )
 }
 

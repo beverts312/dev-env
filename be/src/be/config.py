@@ -63,6 +63,8 @@ SETTINGS = {
         Setting("ws.dir", "WS_DIR", "Parent directory for workspaces"),
         Setting("todo.dir", "BE_TODO_DIR", "Directory that holds the todo markdown files", "~/notes/todos"),
         Setting("notes.dir", "BE_NOTES_DIR", "Notes directory the server's notes button opens in VS Code", "~/notes"),
+        Setting("people.dir", "BE_PEOPLE_DIR", "Directory that holds a folder of notes for each person", "~/notes/brain/people"),
+        Setting("obsidian.dir", "BE_OBSIDIAN_DIR", "Obsidian vault the server's obsidian button opens; its folders get claude sessions from the + menu"),
         Setting(
             "configs.workspace",
             "BE_CONFIGS_WORKSPACE",

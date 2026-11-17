@@ -11,6 +11,7 @@ import subprocess
 import sys
 import termios
 import tty
+import urllib.parse
 from pathlib import Path
 
 import click
@@ -275,6 +276,14 @@ def open_vscode(root: Path) -> None:
     result = subprocess.run(["open", "-a", "Visual Studio Code", str(root)], capture_output=True, text=True)
     if result.returncode != 0:
         raise click.ClickException(f"could not open VS Code: {(result.stderr or result.stdout).strip()}")
+
+
+def open_obsidian(vault: Path) -> None:
+    """Open a vault, by its folder, in Obsidian."""
+    url = f"obsidian://open?path={urllib.parse.quote(str(vault), safe='')}"
+    result = subprocess.run(["open", url], capture_output=True, text=True)
+    if result.returncode != 0:
+        raise click.ClickException(f"could not open Obsidian: {(result.stderr or result.stdout).strip()}")
 
 
 def open_root(root: Path, model: str | None = None, window: str | None = None) -> None:
