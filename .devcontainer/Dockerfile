@@ -68,11 +68,11 @@ RUN tmp="$(mktemp -d)" \
 COPY --from=uv /uv /uvx /usr/local/bin/
 
 # Non-root user with passwordless sudo
-RUN groupadd --gid "${USER_GID}" "${USERNAME}" \
+RUN (getent group "${USER_GID}" >/dev/null || groupadd --gid "${USER_GID}" "${USERNAME}") \
     && useradd --uid "${USER_UID}" --gid "${USER_GID}" -m -s /bin/zsh "${USERNAME}" \
     && echo "${USERNAME} ALL=(ALL) NOPASSWD:ALL" > "/etc/sudoers.d/${USERNAME}" \
     && chmod 0440 "/etc/sudoers.d/${USERNAME}" \
-    && mkdir -p /workspaces && chown "${USERNAME}:${USERNAME}" /workspaces
+    && mkdir -p /workspaces && chown "${USER_UID}:${USER_GID}" /workspaces
 
 USER ${USERNAME}
 ENV HOME=/home/${USERNAME}
