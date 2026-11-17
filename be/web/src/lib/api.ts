@@ -333,6 +333,8 @@ export const api = {
   startWork: (name: string, key: string) =>
     request<Done>('POST', `/workspaces/${segment(name)}/start`, { key }),
   deleteWorkspace: (name: string) => request<Done>('DELETE', `/workspaces/${segment(name)}`),
+  editWorkspace: (name: string, fields: { repos: string; extra_dirs: string; description: string }) =>
+    request<Done>('PUT', `/workspaces/${segment(name)}`, fields),
   workspaceSessions: (name: string) =>
     request<{ sessions: ClaudeSession[] }>('GET', `/workspaces/${segment(name)}/sessions`),
   resumeSession: (name: string, id: string) =>

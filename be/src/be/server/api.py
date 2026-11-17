@@ -512,6 +512,38 @@ def delete_workspace(name: str, request: Request) -> dict:
     return {"message": f"deleted {name} and {sessions} claude session{'' if sessions == 1 else 's'}"}
 
 
+class EditedWorkspace(BaseModel):
+    repos: str = ""
+    extra_dirs: str = ""
+    description: str = ""
+
+
+@router.put("/workspaces/{name}")
+def edit_workspace(name: str, body: EditedWorkspace, request: Request) -> dict:
+    """Change a workspace in ws.dir: clone the repos added, delete the checkouts removed (not ones with
+    unsaved work), and save its extra dirs and description. A partial edit fails with what it did."""
+    valid_name(name)
+    with state(request).lock:
+        try:
+            root = find_workspace(name)
+            org, _ = config.resolve("work_org")
+            done = ws.edit_workspace(root, body.repos.strip(), body.extra_dirs.strip(), body.description.strip(), org)
+        except click.ClickException as e:
+            log.warning("editing workspace %s failed: %s", name, e.format_message())
+            raise ActionFailed(f"{name}: {e.format_message()}") from e
+        except OSError as e:
+            log.warning("editing workspace %s failed: %s", name, e)
+            raise ActionFailed(f"{name}: {e.strerror or e}") from e
+    parts = [f"cloned {', '.join(done['cloned'])}"] if done["cloned"] else []
+    parts += [f"removed {', '.join(done['removed'])}"] if done["removed"] else []
+    message = f"saved {name}" + (f"; {'; '.join(parts)}" if parts else "")
+    if done["failed"]:
+        log.warning("editing workspace %s: %s", name, "; ".join(done["failed"]))
+        raise ActionFailed(f"{message}; but {'; '.join(done['failed'])}")
+    log.info("edited workspace %s", name)
+    return {"message": message}
+
+
 @router.get("/workspaces/{name}/sessions")
 def workspace_sessions(name: str) -> dict:
     """The claude sessions run in the workspace or folders under it, the most recent first."""

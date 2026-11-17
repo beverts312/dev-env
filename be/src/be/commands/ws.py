@@ -297,6 +297,14 @@ def open_root(root: Path, model: str | None = None, window: str | None = None) -
     if cmux.focus_existing(binary, name):
         return
     layout = cmux.get_layout(binary, root.name)
+    if layout is None:
+        # edit_workspace drops the layout when the panes change; build it again and save it
+        details = workspace_details(root)
+        args = ["--name", name, "--cwd", str(root), "--focus", "true"]
+        args += window_args(target_window(binary, window))
+        args += layout_args(root, details["repos"], [Path(d) for d in details["extra_dirs"]], model or "")
+        save_layout(binary, root.name, cmux.new_workspace(binary, args))
+        return
     stamp_claude(layout, claude_command([], model or ""), str(root))
     target = target_window(binary, window)
     cmux.new_workspace(
@@ -634,20 +642,93 @@ def create_workspace(
     binary = cmux.start()
     args = ["--name", issue_name or root.name, "--cwd", str(root), "--focus", "true"]
     args += window_args(target_window(binary, window))
-    if repo_names or dirs:
-        args += ["--layout", json.dumps(build_layout(root, checkouts, dirs, model))]
-    else:
-        args += ["--command", claude_command([], model)]
-    output = cmux.new_workspace(binary, args)
+    args += layout_args(root, checkouts, dirs, model)
+    save_layout(binary, root.name, cmux.new_workspace(binary, args))
 
+
+def layout_args(root: Path, checkouts: list[str], dirs: list[Path], model: str) -> list[str]:
+    """new-workspace args for claude beside a pane per checkout and extra dir, or claude alone."""
+    if checkouts or dirs:
+        return ["--layout", json.dumps(build_layout(root, checkouts, dirs, model))]
+    return ["--command", claude_command([], model)]
+
+
+def save_layout(binary: str, name: str, output: str) -> None:
+    """Save the workspace new-workspace reported in output as the layout name."""
     ref = cmux.workspace_ref(output)
     if ref is None:
         raise click.ClickException("cmux did not report the new workspace")
     code = subprocess.run(
-        [binary, "layout", "save", root.name, "--workspace", ref, "--overwrite"]
+        [binary, "layout", "save", name, "--workspace", ref, "--overwrite"]
     ).returncode
     if code != 0:
         raise click.exceptions.Exit(code)
+
+
+def unsaved_work(checkout: Path) -> bool:
+    """Whether checkout has uncommitted changes, or commits on a branch that no remote has."""
+    status = subprocess.run(
+        ["git", "-C", str(checkout), "status", "--porcelain"], capture_output=True, text=True
+    )
+    unpushed = subprocess.run(
+        ["git", "-C", str(checkout), "log", "--branches", "--not", "--remotes", "--oneline", "-1"],
+        capture_output=True,
+        text=True,
+    )
+    if status.returncode != 0 or unpushed.returncode != 0:
+        return True
+    return bool(status.stdout.strip() or unpushed.stdout.strip())
+
+
+def edit_workspace(
+    root: Path, repos: str, extra_dirs: str, description: str, org: str | None
+) -> dict[str, list[str]]:
+    """Make root's checkouts match repos (comma separated) and save extra_dirs and description.
+
+    Repos not checked out yet are cloned; checkouts no longer listed are deleted, unless they have
+    unsaved work. When the panes change, the saved cmux layout is dropped, so the next open builds it
+    again. Returns the checkouts cloned and removed, and the problems with any that weren't.
+    """
+    # owner/repo clones into a directory named after the repo
+    wanted = {repo.rsplit("/", 1)[-1]: repo for repo in parse_csv(repos)}
+    current = workspace_details(root)["repos"]
+    # resolve every slug first, so a missing org changes nothing
+    slugs = {name: repo_slug(repo, org) for name, repo in wanted.items() if name not in current}
+    dirs = extra_dir_paths(extra_dirs)
+
+    done: dict[str, list[str]] = {"cloned": [], "removed": [], "failed": []}
+    for name, slug in slugs.items():
+        if clone(slug, root / name) == 0:
+            done["cloned"].append(name)
+        else:
+            done["failed"].append(f"clone of {slug} failed")
+    for name in current:
+        if name in wanted:
+            continue
+        checkout = root / name
+        if checkout.is_symlink():
+            done["failed"].append(f"{name} is a symlink; not deleted")
+        elif unsaved_work(checkout):
+            done["failed"].append(f"{name} has uncommitted or unpushed work; not deleted")
+        else:
+            shutil.rmtree(checkout)
+            done["removed"].append(name)
+
+    manifest = read_manifest(root) or {"name": root.name}
+    old_dirs = manifest.get("extra_dirs") or []
+    manifest["description"] = description
+    manifest["extra_dirs"] = [str(directory) for directory in dirs]
+    (root / MANIFEST).write_text(yaml.safe_dump(manifest, sort_keys=False))
+
+    if done["cloned"] or done["removed"] or manifest["extra_dirs"] != old_dirs:
+        try:
+            binary = cmux.find_cmux()
+            # an earlier edit may have dropped it already
+            if cmux.get_layout(binary, root.name) is not None and not cmux.delete_layout(binary, root.name):
+                raise click.ClickException(f"could not delete cmux layout {root.name}")
+        except click.ClickException as e:
+            done["failed"].append(f"{e.message}; its panes stay as they were")
+    return done
 
 
 @ws.command(name="open")

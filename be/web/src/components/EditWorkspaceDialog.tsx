@@ -1,0 +1,90 @@
+import { useState, type FormEvent } from 'react'
+
+import { Button } from '@/components/ui/button'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
+import { Input } from '@/components/ui/input'
+import { Field } from '@/components/WorkspaceDialog'
+import { useAction } from '@/hooks/queries'
+import { api, type Workspace } from '@/lib/api'
+
+const split = (value: string) =>
+  value
+    .split(',')
+    .map((v) => v.trim())
+    .filter(Boolean)
+
+// Edits a workspace's repos, extra dirs, and description. Repos added are cloned into it and ones taken
+// out are deleted, so it says which before saving. Mount it with a key per workspace, so each opens fresh.
+export function EditWorkspaceDialog({ workspace, onClose }: { workspace: Workspace; onClose: () => void }) {
+  const [repos, setRepos] = useState(workspace.repos.join(', '))
+  const [extraDirs, setExtraDirs] = useState(workspace.extra_dirs.join(', '))
+  const [description, setDescription] = useState(workspace.description)
+  const edit = useAction(api.editWorkspace, ['workspaces', 'jira'])
+
+  // owner/repo is checked out in a directory named after the repo
+  const wanted = split(repos)
+  const names = wanted.map((r) => r.split('/').pop()!)
+  const added = wanted.filter((_, i) => !workspace.repos.includes(names[i]))
+  const removed = workspace.repos.filter((r) => !names.includes(r))
+  const panesChange = added.length > 0 || removed.length > 0 || split(extraDirs).join() !== workspace.extra_dirs.join()
+
+  const submit = (e: FormEvent) => {
+    e.preventDefault()
+    edit.mutate([workspace.dir, { repos, extra_dirs: extraDirs, description }], { onSuccess: onClose })
+  }
+
+  return (
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogContent>
+        <form onSubmit={submit} className="grid gap-4">
+          <DialogHeader>
+            <DialogTitle>
+              Edit <span className="font-mono">{workspace.dir}</span>
+            </DialogTitle>
+            {workspace.issue_name && <DialogDescription className="line-clamp-2">{workspace.issue_name}</DialogDescription>}
+          </DialogHeader>
+
+          <div className="grid gap-3">
+            <Field label="repos">
+              <Input value={repos} onChange={(e) => setRepos(e.target.value)} placeholder="comma separated" autoFocus />
+            </Field>
+            <Field label="extra dirs">
+              <Input value={extraDirs} onChange={(e) => setExtraDirs(e.target.value)} placeholder="comma separated" />
+            </Field>
+            <Field label="description">
+              <Input value={description} onChange={(e) => setDescription(e.target.value)} />
+            </Field>
+          </div>
+
+          {panesChange && (
+            <div className="grid gap-1 text-sm">
+              {added.length > 0 && <p>Clones {added.join(', ')} into the workspace.</p>}
+              {removed.length > 0 && (
+                <p className="text-destructive">
+                  Deletes the clones of {removed.join(', ')}; any with uncommitted or unpushed work are kept.
+                </p>
+              )}
+              <p className="text-muted-foreground">Its cmux panes are rebuilt the next time it opens.</p>
+            </div>
+          )}
+
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={onClose}>
+              cancel
+            </Button>
+            <Button type="submit" variant={removed.length ? 'destructive' : 'default'} disabled={edit.isPending}>
+              {edit.isPending && added.length ? 'cloning…' : 'save'}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  )
+}

@@ -417,6 +417,29 @@ def test_delete_workspace(serve, tmp_path, monkeypatch):
     assert spaces.is_dir()
 
 
+def test_edit_workspace(serve, tmp_path, monkeypatch):
+    c, _, _, _ = serve
+    spaces = tmp_path / "spaces"
+    (spaces / "proj").mkdir(parents=True)
+    config.set_value("ws.dir", str(spaces))
+    config.set_value("work_org", "acme")
+    edits = []
+    results = iter([
+        {"cloned": ["web"], "removed": ["api"], "failed": []},
+        {"cloned": [], "removed": [], "failed": ["api has uncommitted or unpushed work; not deleted"]},
+    ])
+    monkeypatch.setattr(ws, "edit_workspace", lambda *args: edits.append(args) or next(results))
+    form = {"repos": " web ", "extra_dirs": "", "description": " d "}
+    assert c.put("/api/workspaces/proj", json=form).json() == {"message": "saved proj; cloned web; removed api"}
+    assert edits == [((spaces / "proj").resolve(), "web", "", "d", "acme")]
+    resp = c.put("/api/workspaces/proj", json=form)
+    assert resp.status_code == 422
+    assert resp.json()["message"] == "saved proj; but api has uncommitted or unpushed work; not deleted"
+    resp = c.put("/api/workspaces/missing", json=form)
+    assert resp.status_code == 422 and "missing is not a workspace" in resp.json()["message"]
+    assert len(edits) == 2
+
+
 def test_workspace_sessions(serve, tmp_path, monkeypatch):
     c, _, _, _ = serve
     spaces = tmp_path / "spaces"

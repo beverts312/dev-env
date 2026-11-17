@@ -894,3 +894,82 @@ def test_link_issue_and_issue_workspaces(tmp_path):
     # a workspace named after a key beats one linked to it
     found = ws.issue_workspaces([("proj", ["ACME-1", "acme-9"]), ("acme-9", None)])
     assert found == {"ACME-1": "proj", "ACME-9": "acme-9", "PROJ": "proj"}
+
+
+def git(*args, cwd):
+    env = {**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t"}
+    subprocess.run(["git", *args], cwd=cwd, env=env, check=True, capture_output=True)
+
+
+def test_ws_edit_clones_added_and_removes_dropped(tmp_path, monkeypatch):
+    root = tmp_path / "proj"
+    for name in ("keep", "clean", "dirty", "ahead"):
+        (root / name).mkdir(parents=True)
+        git("init", "-q", cwd=root / name)
+    (root / "dirty" / "file").write_text("x")
+    git("commit", "-q", "--allow-empty", "-m", "local", cwd=root / "ahead")
+    (root / "workspace.yml").write_text("name: proj\ndescription: old\nissue_name: Fix login\nissues:\n- ACME-1\n")
+    extra = tmp_path / "notes"
+    extra.mkdir()
+    cloned = []
+    monkeypatch.setattr(ws, "clone", lambda slug, dest: cloned.append((slug, dest)) or (1 if "broken" in slug else 0))
+    monkeypatch.setattr(cmux, "find_cmux", lambda: "cmux")
+    monkeypatch.setattr(cmux, "get_layout", lambda binary, name: {})
+    dropped = []
+    monkeypatch.setattr(cmux, "delete_layout", lambda binary, name: dropped.append(name) or True)
+
+    done = ws.edit_workspace(root, "keep, web, other/lib, broken", str(extra), "new", "acme")
+
+    assert cloned == [("acme/web", root / "web"), ("other/lib", root / "lib"), ("acme/broken", root / "broken")]
+    assert done["cloned"] == ["web", "lib"] and done["removed"] == ["clean"]
+    assert done["failed"] == [
+        "clone of acme/broken failed",
+        "ahead has uncommitted or unpushed work; not deleted",
+        "dirty has uncommitted or unpushed work; not deleted",
+    ]
+    assert not (root / "clean").exists() and (root / "dirty").is_dir() and (root / "ahead").is_dir()
+    assert yaml.safe_load((root / "workspace.yml").read_text()) == {
+        "name": "proj", "description": "new", "issue_name": "Fix login", "issues": ["ACME-1"],
+        "extra_dirs": [str(extra.resolve())],
+    }
+    assert dropped == ["proj"]
+
+
+def test_ws_edit_keeps_layout_when_panes_stay(tmp_path, monkeypatch):
+    root = tmp_path / "proj"
+    (root / "api" / ".git").mkdir(parents=True)
+
+    def fail(*args):
+        raise AssertionError("should not touch checkouts or the layout")
+
+    monkeypatch.setattr(ws, "clone", fail)
+    monkeypatch.setattr(cmux, "find_cmux", fail)
+    done = ws.edit_workspace(root, "api", "", "just the description", None)
+    assert done == {"cloned": [], "removed": [], "failed": []}
+    assert ws.read_manifest(root)["description"] == "just the description"
+
+
+def test_ws_edit_needs_org_before_changing_anything(tmp_path, monkeypatch):
+    root = tmp_path / "proj"
+    (root / "api" / ".git").mkdir(parents=True)
+    monkeypatch.setattr(ws, "clone", lambda *a: pytest.fail("should not clone"))
+    with pytest.raises(click.UsageError):
+        ws.edit_workspace(root, "web", "", "", None)
+    assert (root / "api").is_dir() and not (root / "workspace.yml").exists()
+
+
+def test_ws_open_rebuilds_dropped_layout(tmp_path, monkeypatch):
+    root = tmp_path / "proj"
+    (root / "api" / ".git").mkdir(parents=True)
+    calls = []
+    monkeypatch.setattr(cmux, "start", lambda: "cmux")
+    monkeypatch.setattr(cmux, "get_layout", lambda binary, name: None)
+    monkeypatch.setattr(cmux, "new_workspace", lambda binary, args: calls.append(args) or "OK workspace:3")
+    saved = []
+    monkeypatch.setattr(subprocess, "run", lambda cmd, **k: saved.append(cmd) or subprocess.CompletedProcess(cmd, 0))
+    result = CliRunner().invoke(cli, ["ws", "open", "proj", "--dir", str(tmp_path)])
+    assert result.exit_code == 0, result.output
+    layout = json.loads(calls[0][calls[0].index("--layout") + 1])
+    names = [s["name"] for s in ws.terminal_surfaces(layout)]
+    assert names == ["claude", "api"]
+    assert saved == [["cmux", "layout", "save", "proj", "--workspace", "workspace:3", "--overwrite"]]

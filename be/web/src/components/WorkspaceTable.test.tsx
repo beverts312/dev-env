@@ -24,6 +24,29 @@ describe('WorkspaceTable', () => {
     await waitFor(() => expect(calls.some((c) => c.method === 'DELETE' && c.path === '/workspaces/proj')).toBe(true))
   })
 
+  it('edits a workspace, saying what it clones and deletes', async () => {
+    const calls = mockApi({
+      'GET /tables/workspaces': DATA,
+      'PUT /workspaces/proj': { message: 'saved proj; cloned web; removed api' },
+    })
+    renderApp(<WorkspaceTable />)
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: 'edit' }))
+    const repos = screen.getByDisplayValue('api')
+    await user.clear(repos)
+    await user.type(repos, 'acme/web')
+    expect(screen.getByText('Clones acme/web into the workspace.')).toBeInTheDocument()
+    expect(screen.getByText(/Deletes the clones of api/)).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'save' }))
+    await waitFor(() =>
+      expect(calls.find((c) => c.method === 'PUT' && c.path === '/workspaces/proj')?.body).toEqual({
+        repos: 'acme/web',
+        extra_dirs: '',
+        description: '',
+      }),
+    )
+  })
+
   it('opens the sessions dialog', async () => {
     mockApi({ 'GET /tables/workspaces': DATA, 'GET /workspaces/proj/sessions': { sessions: [] } })
     renderApp(<WorkspaceTable />)

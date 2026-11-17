@@ -1,22 +1,25 @@
 import { useState } from 'react'
-import { Code, FolderOpen, MessagesSquare, Trash2 } from 'lucide-react'
+import { Code, FolderOpen, MessagesSquare, Pencil, Trash2 } from 'lucide-react'
 
 import { ConfirmButton } from '@/components/ConfirmButton'
+import { EditWorkspaceDialog } from '@/components/EditWorkspaceDialog'
 import { SessionsDialog } from '@/components/SessionsDialog'
 import { SectionState, TableSection } from '@/components/TableSection'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { useAction, useTable } from '@/hooks/queries'
-import { api } from '@/lib/api'
+import { api, type Workspace } from '@/lib/api'
 
-// The workspaces in ws.dir; clicking one opens it, as `ws open` does; sessions lists its claude sessions
+// The workspaces in ws.dir; clicking one opens it, as `ws open` does; sessions lists its claude sessions;
+// edit changes its repos, extra dirs, and description
 export function WorkspaceTable() {
   const data = useTable('workspaces')
   const open = useAction(api.openWorkspace)
   const vscode = useAction(api.openVscode)
   const remove = useAction(api.deleteWorkspace, ['workspaces', 'jira'])
   const [sessionsFor, setSessionsFor] = useState<string | null>(null)
+  const [editing, setEditing] = useState<Workspace | null>(null)
   const rows = data.data?.rows ?? null
   return (
     <TableSection
@@ -75,6 +78,10 @@ export function WorkspaceTable() {
                     <Code />
                     vscode
                   </Button>
+                  <Button size="xs" variant="outline" className="mr-1" onClick={() => setEditing(w)}>
+                    <Pencil />
+                    edit
+                  </Button>
                   <Button size="xs" variant="outline" className="mr-1" onClick={() => setSessionsFor(w.dir)}>
                     <MessagesSquare />
                     sessions
@@ -106,6 +113,7 @@ export function WorkspaceTable() {
           </TableBody>
         </Table>
       )}
+      {editing && <EditWorkspaceDialog key={editing.dir} workspace={editing} onClose={() => setEditing(null)} />}
       {sessionsFor && <SessionsDialog key={sessionsFor} workspace={sessionsFor} onClose={() => setSessionsFor(null)} />}
     </TableSection>
   )

@@ -217,12 +217,14 @@ def create_group(cmux: str, name: str, workspace: str) -> None:
         raise click.ClickException(f"could not create cmux workspace group {name}")
 
 
-def get_layout(cmux: str, name: str) -> dict:
-    """Return the layout tree saved by `cmux layout save`."""
+def get_layout(cmux: str, name: str) -> dict | None:
+    """Return the layout tree saved by `cmux layout save`, or None when none is saved as name."""
     result = subprocess.run(
         [cmux, "layout", "get", name], capture_output=True, text=True
     )
     if result.returncode != 0:
+        if "not_found" in result.stderr:
+            return None
         sys.stderr.write(result.stderr)
         raise click.ClickException(f"no saved layout named {name}")
     try:
