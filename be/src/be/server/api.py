@@ -608,6 +608,25 @@ def cloud_issue(body: CloudIssue, request: Request) -> dict:
     return {"message": "opened claude to file a cloud issue"}
 
 
+@router.get("/jira/features/{key}")
+def get_feature(key: str) -> dict:
+    """A feature's tree, everything under it whether done or not, with their open PRs, or why it couldn't be read."""
+    if not jira.ISSUE_KEY.fullmatch(key):
+        raise HTTPException(400, f"{key} is not an issue key")
+    key = key.upper()
+    out: dict = {"key": key, "rows": None, "error": None}
+    spaces = views.fetch_table("workspaces")
+    try:
+        tree = views.feature_tree(key, spaces if isinstance(spaces, list) else [])
+    except jira.JiraError as e:
+        log.warning("fetching feature %s failed: %s", key, e)
+        out["error"] = str(e)
+        return out
+    out["rows"] = tree.pop("issues")
+    out.update(tree)
+    return out
+
+
 def todo_row(t: dict) -> dict:
     """t with its Jira issue's link, or "" when it has none or jira.url isn't set."""
     url = ""

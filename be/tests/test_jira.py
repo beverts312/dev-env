@@ -131,6 +131,37 @@ def test_issue_tree(monkeypatch):
     assert tree[1]["children"] == [] and tree[1]["mine"]
 
 
+def test_feature_tree(monkeypatch):
+    configure(
+        ("jira.url", "https://x.atlassian.net"),
+        ("jira.email", "me@x.com"),
+        ("jira.token", "tok"),
+    )
+    answers = [
+        dict(found("ACME-1", "indeterminate"), fields=dict(found("ACME-1", "indeterminate")["fields"], issuetype={"name": "Feature"})),
+        {"displayName": "Me"},
+        # its children, done ones too, then theirs
+        {"issues": [found("ACME-2", "done", parent="ACME-1"), found("ACME-3", "new", parent="ACME-1", assignee="Pat")]},
+        {"issues": [found("ACME-4", "indeterminate", parent="ACME-3")]},
+        {"issues": []},
+    ]
+    seen = []
+
+    def urlopen(request, timeout):
+        seen.append(urllib.parse.unquote_plus(request.full_url))
+        return io.BytesIO(json.dumps(answers.pop(0)).encode())
+
+    monkeypatch.setattr(urllib.request, "urlopen", urlopen)
+    tree = jira.feature_tree("ACME-1")
+    assert seen[0].startswith("https://x.atlassian.net/rest/api/3/issue/ACME-1?fields=")
+    assert "jql=parent in (ACME-1) ORDER BY" in seen[2] and "statusCategory" not in seen[2]
+    assert "parent in (ACME-2, ACME-3)" in seen[3] and "parent in (ACME-4)" in seen[4]
+    assert tree["key"] == "ACME-1" and tree["type"] == "Feature" and tree["mine"]
+    # to do before done, whoever they're assigned
+    assert [(c["key"], c["mine"]) for c in tree["children"]] == [("ACME-3", False), ("ACME-2", True)]
+    assert [c["key"] for c in tree["children"][0]["children"]] == ["ACME-4"]
+
+
 def test_issue_tree_skips_children_without_in_progress(monkeypatch):
     queries = []
     monkeypatch.setattr(jira, "search", lambda jql: queries.append(jql) or [{**jira_issue("ACME-7"), "category": "new"}])

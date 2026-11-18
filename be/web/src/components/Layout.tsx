@@ -112,7 +112,7 @@ export function Layout() {
           {/* on desktop the sidebar's footer arrow toggles it; a phone's sidebar is a sheet, so it needs this */}
           <SidebarTrigger className="md:hidden" />
           <Separator orientation="vertical" className="h-4 md:hidden" />
-          <h1 className="text-sm font-medium">{page?.label ?? 'not found'}</h1>
+          <h1 className="text-sm font-medium">{page?.label ?? (pathname.startsWith('/jira/') ? 'feature' : 'not found')}</h1>
           <div className="ml-auto flex items-center gap-1">
             <NewSessionMenu />
             <Button variant="ghost" size="sm" onClick={() => notes.mutate([])} className="text-muted-foreground">
@@ -134,8 +134,8 @@ export function Layout() {
             <ThemeToggle />
           </div>
         </header>
-        {/* home is wider, for its calendar pane; mail is full width, its list against the sidebar, and
-            skill pages are too, for their reports */}
+        {/* home is wider, for its calendar pane; mail is full width, its list against the sidebar, and skill
+            pages are too, for their reports, as are feature pages, for their tree and PRs side by side */}
         <div
           className={cn(
             'mx-auto w-full space-y-4 p-4',
@@ -143,7 +143,7 @@ export function Layout() {
               ? 'max-w-[96rem]'
               : pathname === '/mail'
                 ? 'max-w-none pl-0'
-                : pathname.startsWith('/p/')
+                : pathname.startsWith('/p/') || pathname.startsWith('/jira/')
                   ? 'max-w-none'
                   : 'max-w-7xl',
           )}

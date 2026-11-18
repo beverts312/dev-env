@@ -84,6 +84,25 @@ SEARCH_FIELDS = "summary,issuetype,parent,status,assignee"
 IN_PROGRESS = "indeterminate"
 
 
+def issue_row(issue: dict) -> dict:
+    """An issue from the REST API, fetched with SEARCH_FIELDS, as search returns it."""
+    fields = issue.get("fields") or {}
+    parent = fields.get("parent") or {}
+    parent_fields = parent.get("fields") or {}
+    status = fields.get("status") or {}
+    return {
+        "key": issue.get("key", ""),
+        "type": (fields.get("issuetype") or {}).get("name") or "",
+        "summary": fields.get("summary") or "",
+        "status": status.get("name") or "",
+        "category": (status.get("statusCategory") or {}).get("key") or "",
+        "assignee": (fields.get("assignee") or {}).get("displayName") or "",
+        "parent": parent.get("key") or "",
+        "parent_type": (parent_fields.get("issuetype") or {}).get("name") or "",
+        "parent_summary": parent_fields.get("summary") or "",
+    }
+
+
 def search(jql: str) -> list[dict]:
     """Every issue jql matches, in its order.
 
@@ -100,24 +119,7 @@ def search(jql: str) -> list[dict]:
         data = get_json(f"/rest/api/3/search/jql?{urllib.parse.urlencode(params)}")
         if not isinstance(data, dict):
             raise JiraError("unexpected response from the Jira search")
-        for issue in data.get("issues") or []:
-            fields = issue.get("fields") or {}
-            parent = fields.get("parent") or {}
-            parent_fields = parent.get("fields") or {}
-            status = fields.get("status") or {}
-            issues.append(
-                {
-                    "key": issue.get("key", ""),
-                    "type": (fields.get("issuetype") or {}).get("name") or "",
-                    "summary": fields.get("summary") or "",
-                    "status": status.get("name") or "",
-                    "category": (status.get("statusCategory") or {}).get("key") or "",
-                    "assignee": (fields.get("assignee") or {}).get("displayName") or "",
-                    "parent": parent.get("key") or "",
-                    "parent_type": (parent_fields.get("issuetype") or {}).get("name") or "",
-                    "parent_summary": parent_fields.get("summary") or "",
-                }
-            )
+        issues.extend(issue_row(issue) for issue in data.get("issues") or [])
         token = data.get("nextPageToken")
         if not token or data.get("isLast", True):
             return issues
@@ -147,10 +149,46 @@ def issue_tree() -> list[dict]:
         others = [issue for issue in search(jql) if issue["key"] not in keys]
         for issue in others:
             issue["mine"] = False
-    issues = sorted(assigned + others, key=lambda i: i["category"] != IN_PROGRESS)
+    return nest(sorted(assigned + others, key=lambda i: i["category"] != IN_PROGRESS))
+
+
+def nest(issues: list[dict]) -> list[dict]:
+    """issues, in their order, each with "children": those whose parent it is; the rest are roots."""
     by_key = {issue["key"]: {**issue, "children": []} for issue in issues}
     roots = []
     for node in by_key.values():
         parent = by_key.get(node["parent"])
         (parent["children"] if parent else roots).append(node)
     return roots
+
+
+# the order a feature's issues sort in: In Progress, then To Do, then Done and any other
+FEATURE_ORDER = (IN_PROGRESS, "new")
+
+
+def feature_tree(key: str) -> dict:
+    """The issue key with every issue under it at any depth, done or not, nested as issue_tree nests
+    them, with "mine" set on those assigned to you. Children are in progress first, then to do, then
+    the rest, each newest first."""
+    root = issue_row(
+        get_json(
+            f"/rest/api/3/issue/{urllib.parse.quote(key)}?fields={SEARCH_FIELDS}",
+            not_found="the issue is missing or the token was rejected",
+        )
+    )
+    me = get_json("/rest/api/3/myself")
+    name = me.get("displayName") if isinstance(me, dict) else None
+    issues = [root]
+    seen = {root["key"]}
+    level = [root["key"]]
+    while level:
+        # the JQL is only built from keys Jira returned, which never need quoting
+        found = [i for i in search(f"parent in ({', '.join(level)}) ORDER BY updated DESC") if i["key"] not in seen]
+        seen.update(i["key"] for i in found)
+        issues += found
+        level = [i["key"] for i in found]
+    rank = {category: n for n, category in enumerate(FEATURE_ORDER)}
+    issues = [root, *sorted(issues[1:], key=lambda i: rank.get(i["category"], len(rank)))]
+    for issue in issues:
+        issue["mine"] = bool(name) and issue["assignee"] == name
+    return nest(issues)[0]

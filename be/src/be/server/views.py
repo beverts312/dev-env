@@ -171,6 +171,13 @@ def issue_tree(issues: list[dict], workspaces: list[dict]) -> dict:
     }
 
 
+def feature_tree(key: str, workspaces: list[dict]) -> dict:
+    """The feature (or any issue) key and everything under it, with their open PRs, as issue_tree shapes it."""
+    root = jira.feature_tree(key)
+    attach_prs([root])
+    return issue_tree([root], workspaces)
+
+
 def save_setting(key: str, value: str, name: str = "", unset: bool = False) -> str:
     """Set or unset key (a map setting's key with a name adds that entry), and say what happened;
     raises SettingError when it can't."""

@@ -83,4 +83,12 @@ describe('IssueTree', () => {
     expect(screen.queryByRole('button', { name: 'collapse ACME-3' })).not.toBeInTheDocument()
     expect(screen.getByText('summary ACME-2')).toBeInTheDocument()
   })
+
+  it('links a feature to its page', async () => {
+    mockApi(routes)
+    renderApp(<IssueTree />)
+    const link = await screen.findByRole('link', { name: 'summary ACME-1' })
+    expect(link).toHaveAttribute('href', '/jira/ACME-1')
+    expect(screen.queryByRole('link', { name: 'summary ACME-2' })).not.toBeInTheDocument()
+  })
 })

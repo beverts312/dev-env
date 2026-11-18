@@ -15,6 +15,13 @@ export const CHECK_STYLES: Record<string, string> = {
   pending: 'bg-amber-500/15 text-amber-600 dark:text-amber-400',
 }
 
+// the badge colors for each Jira status category
+export const STATUS_STYLES: Record<string, string> = {
+  new: 'bg-muted text-muted-foreground',
+  indeterminate: 'bg-sky-500/15 text-sky-600 dark:text-sky-400',
+  done: 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400',
+}
+
 export const PR_DEFAULTS: PrFilters = { checks: 'pass', draft: 'no', renovate: true, search: '' }
 
 export function usePrFilters(table: PrViewId) {
@@ -45,8 +52,9 @@ export function toggleAll(f: PrFilters): PrFilters {
 export type TreePicks = { project: string[]; status: string[]; mine?: boolean; noPrs?: boolean }
 export const NO_PICKS: TreePicks = { project: [], status: [], mine: false, noPrs: false }
 
-export function useTreePicks() {
-  return usePersistent<TreePicks>('be.filters.jira', NO_PICKS)
+// each tree keeps its own: the home page's, or a feature page's
+export function useTreePicks(tree = 'jira') {
+  return usePersistent<TreePicks>(`be.filters.${tree}`, NO_PICKS)
 }
 
 export type ShownIssue = {

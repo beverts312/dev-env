@@ -89,6 +89,16 @@ export type TableData<T extends TableId = TableId> = {
   statuses?: string[]
 }
 
+// a feature and everything under it, done or not, with their open PRs; rows is just the feature, or null
+// when it couldn't be read
+export type FeatureData = {
+  key: string
+  rows: Issue[] | null
+  error: string | null
+  projects?: { key: string; note: string }[]
+  statuses?: string[]
+}
+
 export type Meta = {
   agent: string
   agents: string[]
@@ -341,6 +351,7 @@ export const api = {
     request<Done>('POST', `/workspaces/${segment(name)}/sessions/${segment(id)}/resume`),
   deleteSession: (name: string, id: string) =>
     request<Done>('DELETE', `/workspaces/${segment(name)}/sessions/${segment(id)}`),
+  feature: (key: string) => request<FeatureData>('GET', `/jira/features/${segment(key)}`),
   cloudIssue: (text: string) => request<Done>('POST', '/jira/cloud-issue', { text }),
   config: () => request<ConfigData>('GET', '/config'),
   setConfig: (key: string, value: string, name = '') =>

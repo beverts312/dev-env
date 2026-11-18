@@ -97,6 +97,11 @@ export function useTodos(done = false) {
   return useQuery({ queryKey: [...todosKey, done], queryFn: () => api.todos(done) })
 }
 
+// A Jira feature's tree, read afresh from Jira and GitHub
+export function useFeature(key: string) {
+  return useQuery({ queryKey: ['feature', key], queryFn: () => api.feature(key) })
+}
+
 export const peopleKey = ['people'] as const
 
 // The people in people.dir/details.yml, read afresh from the file

@@ -174,6 +174,35 @@ def test_issue_tree_survives_pr_failure(serve, monkeypatch, caplog):
     assert "gh not found" in caplog.text
 
 
+def test_feature(serve, monkeypatch):
+    c, _, _, _ = serve
+    monkeypatch.setenv("JIRA_URL", "https://x.atlassian.net")
+    asked = []
+    monkeypatch.setattr(jira, "feature_tree", lambda key: asked.append(key) or dict(ISSUES[0], children=[dict(i) for i in ISSUES[0]["children"]]))
+    monkeypatch.setattr(github, "issue_prs", lambda keys, org=None: {"ACME-1": [PRS[1]], "ACME-13": [PRS[0]]})
+    resp = c.get("/api/jira/features/acme-1")
+    assert resp.status_code == 200, resp.text
+    data = resp.json()
+    assert asked == ["ACME-1"] and data["key"] == "ACME-1" and data["error"] is None
+    [feature] = data["rows"]
+    assert feature["url"] == "https://x.atlassian.net/browse/ACME-1"
+    assert [p["number"] for p in feature["prs"]] == [1234]
+    assert [p["number"] for p in feature["children"][1]["prs"]] == [7]
+    assert data["statuses"] == ["To Do", "In Progress"]
+
+
+def test_feature_errors(serve, monkeypatch):
+    c, _, _, _ = serve
+    assert c.get("/api/jira/features/nope").status_code == 400
+
+    def fail(key):
+        raise jira.JiraError("HTTP 404 from x")
+
+    monkeypatch.setattr(jira, "feature_tree", fail)
+    data = c.get("/api/jira/features/ACME-9").json()
+    assert data["rows"] is None and data["error"] == "HTTP 404 from x"
+
+
 def test_issue_workspaces(serve, tmp_path, monkeypatch):
     c, _, _, _ = serve
     monkeypatch.setenv("JIRA_URL", "https://x.atlassian.net")

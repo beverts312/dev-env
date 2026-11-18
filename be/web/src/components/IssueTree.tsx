@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import { Link } from 'react-router'
 import { ChevronRight, Code, FolderOpen, FolderPlus, GitPullRequest, GitPullRequestDraft, Play, Plus } from 'lucide-react'
 
 import { CloudIssueDialog } from '@/components/CloudIssueDialog'
@@ -10,68 +11,29 @@ import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { useAction, useTable } from '@/hooks/queries'
 import { api, prName, type Issue, type Pr } from '@/lib/api'
-import { CHECK_STYLES, countTree, filterTree, useTreePicks, type ShownIssue } from '@/lib/filters'
+import { CHECK_STYLES, STATUS_STYLES, countTree, filterTree, useTreePicks, type ShownIssue, type TreePicks } from '@/lib/filters'
 import { usePersistent } from '@/lib/store'
 import { cn } from '@/lib/utils'
 
-const STATUS_STYLES: Record<string, string> = {
-  new: 'bg-muted text-muted-foreground',
-  indeterminate: 'bg-sky-500/15 text-sky-600 dark:text-sky-400',
-  done: 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400',
-}
+// the issue type whose summary links to its page
+const FEATURE = 'Feature'
 
 // The Jira issues assigned to you, as `jira ls` nests them, each with its open PRs under it. Opening an issue opens its workspace,
 // or offers to create one or link one; an issue with a workspace can open it in VS Code too. Your To Do issues with a
-// workspace can also start work: a new pane there running claude in plan mode on the issue. New cloud issue asks for a
-// description and runs claude's /cloud-issue on it
+// workspace can also start work: a new pane there running claude in plan mode on the issue. A feature's summary opens its
+// page. New cloud issue asks for a description and runs claude's /cloud-issue on it
 export function IssueTree() {
   const data = useTable('jira')
-  const spaces = useTable('workspaces')
   const [picks, setPicks] = useTreePicks()
-  const [closed, setClosed] = usePersistent<string[]>('be.tree.closed', [])
-  const [creating, setCreating] = useState<Issue | null>(null)
   const [filing, setFiling] = useState(false)
-  const open = useAction(api.openWorkspace)
-  const start = useAction(api.startWork)
-  const vscode = useAction(api.openVscode)
 
   const issues = data.data?.rows ?? null
   const shown = useMemo(() => filterTree(issues ?? [], picks), [issues, picks])
   const total = issues ? countTree(issues) : 0
   const count = countTree(shown)
 
-  const toggle = (key: string, on: boolean) =>
-    setClosed((prev) => (on ? prev.filter((k) => k !== key) : [...prev.filter((k) => k !== key), key]))
-  const openIssue = (issue: Issue) => {
-    if (issue.workspace) open.mutate([issue.workspace])
-    else setCreating(issue)
-  }
-  const startIssue = (issue: Issue) => start.mutate([issue.workspace, issue.key])
-  const codeIssue = (issue: Issue) => vscode.mutate([issue.workspace])
-
   const toolbar = issues && (
-    <>
-      <MultiFilter
-        label="projects"
-        options={(data.data?.projects ?? []).map((p) => ({ value: p.key, note: p.note }))}
-        picked={picks.project}
-        onChange={(project) => setPicks({ ...picks, project })}
-      />
-      <MultiFilter
-        label="status"
-        options={(data.data?.statuses ?? []).map((value) => ({ value }))}
-        picked={picks.status}
-        onChange={(status) => setPicks({ ...picks, status })}
-      />
-      <label className="flex items-center gap-2 text-xs text-muted-foreground">
-        <Checkbox checked={!!picks.mine} onCheckedChange={(on) => setPicks({ ...picks, mine: on === true })} />
-        assigned to me
-      </label>
-      <label className="flex items-center gap-2 text-xs text-muted-foreground">
-        <Checkbox checked={!!picks.noPrs} onCheckedChange={(on) => setPicks({ ...picks, noPrs: on === true })} />
-        hide PRs
-      </label>
-    </>
+    <TreeFilters projects={data.data?.projects} statuses={data.data?.statuses} picks={picks} onChange={setPicks} />
   )
 
   return (
@@ -97,21 +59,85 @@ export function IssueTree() {
           empty="no open issues assigned to you"
         />
       ) : (
-        <ul className="py-1 text-sm" role="tree">
-          {shown.map((node) => (
-            <IssueNode
-              key={node.issue.key}
-              node={node}
-              depth={0}
-              closed={closed}
-              onToggle={toggle}
-              onOpen={openIssue}
-              onStart={startIssue}
-              onCode={codeIssue}
-            />
-          ))}
-        </ul>
+        <IssueList shown={shown} />
       )}
+      {filing && <CloudIssueDialog onClose={() => setFiling(false)} />}
+    </TableSection>
+  )
+}
+
+// A Jira tree's filters: by project and status, to your issues only, and hiding the PRs
+export function TreeFilters({
+  projects = [],
+  statuses = [],
+  picks,
+  onChange,
+}: {
+  projects?: { key: string; note: string }[]
+  statuses?: string[]
+  picks: TreePicks
+  onChange: (picks: TreePicks) => void
+}) {
+  return (
+    <>
+      <MultiFilter
+        label="projects"
+        options={projects.map((p) => ({ value: p.key, note: p.note }))}
+        picked={picks.project}
+        onChange={(project) => onChange({ ...picks, project })}
+      />
+      <MultiFilter
+        label="status"
+        options={statuses.map((value) => ({ value }))}
+        picked={picks.status}
+        onChange={(status) => onChange({ ...picks, status })}
+      />
+      <label className="flex items-center gap-2 text-xs text-muted-foreground">
+        <Checkbox checked={!!picks.mine} onCheckedChange={(on) => onChange({ ...picks, mine: on === true })} />
+        assigned to me
+      </label>
+      <label className="flex items-center gap-2 text-xs text-muted-foreground">
+        <Checkbox checked={!!picks.noPrs} onCheckedChange={(on) => onChange({ ...picks, noPrs: on === true })} />
+        hide PRs
+      </label>
+    </>
+  )
+}
+
+// The rows of a Jira tree, whose issues open, start work in or open in VS Code their workspaces, or create one
+export function IssueList({ shown }: { shown: ShownIssue[] }) {
+  const spaces = useTable('workspaces')
+  const [closed, setClosed] = usePersistent<string[]>('be.tree.closed', [])
+  const [creating, setCreating] = useState<Issue | null>(null)
+  const open = useAction(api.openWorkspace)
+  const start = useAction(api.startWork)
+  const vscode = useAction(api.openVscode)
+
+  const toggle = (key: string, on: boolean) =>
+    setClosed((prev) => (on ? prev.filter((k) => k !== key) : [...prev.filter((k) => k !== key), key]))
+  const openIssue = (issue: Issue) => {
+    if (issue.workspace) open.mutate([issue.workspace])
+    else setCreating(issue)
+  }
+  const startIssue = (issue: Issue) => start.mutate([issue.workspace, issue.key])
+  const codeIssue = (issue: Issue) => vscode.mutate([issue.workspace])
+
+  return (
+    <>
+      <ul className="py-1 text-sm" role="tree">
+        {shown.map((node) => (
+          <IssueNode
+            key={node.issue.key}
+            node={node}
+            depth={0}
+            closed={closed}
+            onToggle={toggle}
+            onOpen={openIssue}
+            onStart={startIssue}
+            onCode={codeIssue}
+          />
+        ))}
+      </ul>
       {creating && (
         <WorkspaceDialog
           key={creating.key}
@@ -120,8 +146,7 @@ export function IssueTree() {
           onClose={() => setCreating(null)}
         />
       )}
-      {filing && <CloudIssueDialog onClose={() => setFiling(false)} />}
-    </TableSection>
+    </>
   )
 }
 
@@ -194,7 +219,13 @@ function IssueNode({
         <Badge variant="secondary" className={cn('shrink-0', STATUS_STYLES[issue.category])}>
           {issue.status}
         </Badge>
-        <span className="truncate">{issue.summary}</span>
+        {issue.type === FEATURE ? (
+          <Link to={`/jira/${issue.key}`} className="truncate hover:underline" title={`open ${issue.key}'s page`}>
+            {issue.summary}
+          </Link>
+        ) : (
+          <span className="truncate">{issue.summary}</span>
+        )}
         {issue.workspace && (
           <Badge variant="outline" className="shrink-0" title={`workspace ${issue.workspace}`}>
             ws
