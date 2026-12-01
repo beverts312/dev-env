@@ -22,6 +22,37 @@ def repo_slug(name: str, org: str | None) -> str:
     return f"{org}/{name}"
 
 
+# how long a org's repo list is reused, in seconds
+REPOS_TTL = 600
+_repos: dict[str, tuple[float, list[str]]] = {}
+
+
+def org_repos(org: str) -> list[str]:
+    """The names of org's unarchived repos, cached for REPOS_TTL. Not retried, as a person is waiting on it."""
+    cached = _repos.get(org)
+    if cached and time.monotonic() - cached[0] < REPOS_TTL:
+        return cached[1]
+    try:
+        result = subprocess.run(
+            ["gh", "repo", "list", org, "--limit", "1000", "--no-archived", "--json", "name"],
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+    except FileNotFoundError:
+        raise click.ClickException("gh not found; install the GitHub CLI") from None
+    except subprocess.TimeoutExpired:
+        raise click.ClickException(f"listing {org}'s repos timed out") from None
+    if result.returncode != 0:
+        raise click.ClickException(result.stderr.strip() or f"gh could not list {org}'s repos")
+    try:
+        names = sorted(r["name"] for r in json.loads(result.stdout))
+    except (ValueError, KeyError, TypeError):
+        raise click.ClickException(f"gh gave unexpected output listing {org}'s repos") from None
+    _repos[org] = (time.monotonic(), names)
+    return names
+
+
 def clone(slug: str, dest: Path | str | None = None) -> int:
     cmd = ["git", "clone", "--recurse-submodules", f"git@github.com:{slug}.git"]
     if dest:

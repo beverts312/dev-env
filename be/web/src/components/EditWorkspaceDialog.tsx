@@ -9,6 +9,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
+import { RepoPicker } from '@/components/RepoPicker'
 import { Input } from '@/components/ui/input'
 import { Field } from '@/components/WorkspaceDialog'
 import { useAction } from '@/hooks/queries'
@@ -23,21 +24,20 @@ const split = (value: string) =>
 // Edits a workspace's repos, extra dirs, and description. Repos added are cloned into it and ones taken
 // out are deleted, so it says which before saving. Mount it with a key per workspace, so each opens fresh.
 export function EditWorkspaceDialog({ workspace, onClose }: { workspace: Workspace; onClose: () => void }) {
-  const [repos, setRepos] = useState(workspace.repos.join(', '))
+  const [repos, setRepos] = useState(workspace.repos)
   const [extraDirs, setExtraDirs] = useState(workspace.extra_dirs.join(', '))
   const [description, setDescription] = useState(workspace.description)
   const edit = useAction(api.editWorkspace, ['workspaces', 'jira'])
 
   // owner/repo is checked out in a directory named after the repo
-  const wanted = split(repos)
-  const names = wanted.map((r) => r.split('/').pop()!)
-  const added = wanted.filter((_, i) => !workspace.repos.includes(names[i]))
+  const names = repos.map((r) => r.split('/').pop()!)
+  const added = repos.filter((_, i) => !workspace.repos.includes(names[i]))
   const removed = workspace.repos.filter((r) => !names.includes(r))
   const panesChange = added.length > 0 || removed.length > 0 || split(extraDirs).join() !== workspace.extra_dirs.join()
 
   const submit = (e: FormEvent) => {
     e.preventDefault()
-    edit.mutate([workspace.dir, { repos, extra_dirs: extraDirs, description }], { onSuccess: onClose })
+    edit.mutate([workspace.dir, { repos: repos.join(','), extra_dirs: extraDirs, description }], { onSuccess: onClose })
   }
 
   return (
@@ -53,7 +53,7 @@ export function EditWorkspaceDialog({ workspace, onClose }: { workspace: Workspa
 
           <div className="grid gap-3">
             <Field label="repos">
-              <Input value={repos} onChange={(e) => setRepos(e.target.value)} placeholder="comma separated" autoFocus />
+              <RepoPicker value={repos} onChange={setRepos} removed={removed} autoFocus />
             </Field>
             <Field label="extra dirs">
               <Input value={extraDirs} onChange={(e) => setExtraDirs(e.target.value)} placeholder="comma separated" />

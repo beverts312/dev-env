@@ -247,6 +247,21 @@ def test_workspaces_without_dir(serve):
     assert data["rows"] is None and "ws.dir" in data["error"]
 
 
+def test_repos(serve, monkeypatch):
+    c, _, _, _ = serve
+    resp = c.get("/api/repos").json()
+    assert resp["repos"] == [] and "WORK_ORG" in resp["error"]
+    config.set_value("work_org", "acme")
+    monkeypatch.setattr(github, "org_repos", lambda org: [f"{org}-api", "web"])
+    assert c.get("/api/repos").json() == {"repos": ["acme-api", "web"], "error": None}
+
+    def fail(org):
+        raise click.ClickException("gh not found")
+
+    monkeypatch.setattr(github, "org_repos", fail)
+    assert c.get("/api/repos").json() == {"repos": [], "error": "gh not found"}
+
+
 def test_create_workspace(serve, tmp_path, monkeypatch):
     c, _, _, _ = serve
     spaces = tmp_path / "spaces"

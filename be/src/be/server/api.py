@@ -824,6 +824,22 @@ def get_mail(q: str = "in:inbox", page: str | None = None) -> dict:
     return out
 
 
+@router.get("/repos")
+def get_repos() -> dict:
+    """The repos in the work org, for the workspace dialogs' autocomplete, or why they couldn't be listed."""
+    out = {"repos": [], "error": None}
+    org, _ = config.resolve("work_org")
+    if not org:
+        out["error"] = "WORK_ORG is not set"
+        return out
+    try:
+        out["repos"] = github.org_repos(org)
+    except click.ClickException as e:
+        log.warning("listing %s's repos failed: %s", org, e.format_message())
+        out["error"] = e.format_message()
+    return out
+
+
 @router.get("/mail/actions")
 def mail_actions() -> dict:
     return {"actions": gmail.ACTIONS}

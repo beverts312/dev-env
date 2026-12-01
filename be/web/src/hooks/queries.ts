@@ -118,7 +118,12 @@ export function useFolders(root: FolderRoot, enabled: boolean) {
   return useQuery({ queryKey: ['folders', root], queryFn: () => api.folders(root), enabled })
 }
 
-export const sessionsKey = (workspace: string) => ['sessions', workspace] as const
+// The repos in the work org, for the workspace dialogs' autocomplete
+export function useRepos() {
+  return useQuery({ queryKey: ['repos'], queryFn: api.repos, staleTime: 5 * 60_000 })
+}
+
+export const sessionsKey =(workspace: string) => ['sessions', workspace] as const
 
 // The claude sessions run in a workspace, read afresh from their transcripts
 export function useSessions(workspace: string) {

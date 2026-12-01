@@ -131,10 +131,11 @@ def in_progress_issues() -> list[dict]:
 
 
 def issue_tree() -> list[dict]:
-    """Issues assigned to you that aren't done, each nested under its parent when that's shown too.
+    """Issues assigned to you that aren't done, each nested under its parent.
 
     Under each of yours that's in progress are its children that aren't done, whoever they're
-    assigned to. Each issue is as search returns it, plus "mine" (assigned to you) and
+    assigned to. Every ancestor of those is shown too, whoever it's assigned to and whether or
+    not it's done. Each issue is as search returns it, plus "mine" (assigned to you) and
     "children"; the top level is in progress first, then newest first, as are children.
     """
     assigned = search(ASSIGNED_JQL)
@@ -149,7 +150,32 @@ def issue_tree() -> list[dict]:
         others = [issue for issue in search(jql) if issue["key"] not in keys]
         for issue in others:
             issue["mine"] = False
-    return nest(sorted(assigned + others, key=lambda i: i["category"] != IN_PROGRESS))
+    found = assigned + others
+    found += ancestors(found)
+    roots = nest(sorted(found, key=lambda i: i["category"] != IN_PROGRESS))
+    # an ancestor that isn't in progress itself still leads when work under it is
+    return sorted(roots, key=lambda r: not any(i["category"] == IN_PROGRESS for i in tree_nodes(r)))
+
+
+def tree_nodes(node: dict) -> list[dict]:
+    """node and every issue under it."""
+    return [node, *(found for child in node["children"] for found in tree_nodes(child))]
+
+
+def ancestors(issues: list[dict]) -> list[dict]:
+    """The parents, grandparents and so on of issues that aren't in issues, with "mine" False."""
+    keys = {issue["key"] for issue in issues}
+    missing = {issue["parent"] for issue in issues if issue["parent"]} - keys
+    found: list[dict] = []
+    while missing:
+        # the JQL is only built from keys Jira returned, which never need quoting
+        added = [i for i in search(f"key in ({', '.join(sorted(missing))})") if i["key"] not in keys]
+        for issue in added:
+            issue["mine"] = False
+        keys.update(i["key"] for i in added)
+        found += added
+        missing = {i["parent"] for i in added if i["parent"]} - keys
+    return found
 
 
 def nest(issues: list[dict]) -> list[dict]:

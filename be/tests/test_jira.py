@@ -111,6 +111,9 @@ def test_issue_tree(monkeypatch):
         ]},
         # the in progress one's open children, including yours again
         {"issues": [found("ACME-5", "new", parent="ACME-1"), found("ACME-6", "indeterminate", parent="ACME-1", assignee="Pat")]},
+        # the parent of ACME-1, which isn't yours, then its parent
+        {"issues": [found("ACME-0", "new", parent="ACME-00", assignee="Pat")]},
+        {"issues": [found("ACME-00", "done", assignee="Pat")]},
     ]
     seen = []
 
@@ -122,8 +125,12 @@ def test_issue_tree(monkeypatch):
     tree = jira.issue_tree()
     assert "statusCategory != Done" in seen[0] and "assignee = currentUser()" in seen[0]
     assert "parent in (ACME-1) AND statusCategory != Done" in seen[1]
-    # in progress first; ACME-1's parent isn't shown, so it's top level
-    assert [i["key"] for i in tree] == ["ACME-1", "ACME-7"]
+    assert "key in (ACME-0)" in seen[2] and "key in (ACME-00)" in seen[3]
+    # ACME-1 sits under its ancestors, though they aren't yours or in progress
+    assert [i["key"] for i in tree] == ["ACME-00", "ACME-7"]
+    assert [(i["key"], i["mine"]) for i in tree[0]["children"]] == [("ACME-0", False)]
+    tree[0] = tree[0]["children"][0]["children"][0]
+    assert tree[0]["key"] == "ACME-1" and tree[0]["mine"]
     assert [(c["key"], c["mine"], c["assignee"]) for c in tree[0]["children"]] == [
         ("ACME-6", False, "Pat"),
         ("ACME-5", True, "Me"),

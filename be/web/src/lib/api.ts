@@ -328,6 +328,7 @@ export const api = {
   openConfigs: () => request<Done>('POST', '/configs/vscode'),
   openObsidian: () => request<Done>('POST', '/obsidian/open'),
   folders: (root: FolderRoot) => request<{ folders: string[] }>('GET', `/${root}/folders`),
+  repos: () => request<{ repos: string[]; error: string | null }>('GET', '/repos'),
   newSession: (root: FolderRoot, folder: string) =>
     request<Done>('POST', `/${root}/folders/${segment(folder)}/claude`),
   openVscode: (name: string) => request<Done>('POST', `/workspaces/${segment(name)}/vscode`),
