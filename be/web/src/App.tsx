@@ -5,6 +5,7 @@ import { Config } from '@/pages/Config'
 import { Feature } from '@/pages/Feature'
 import { Mail } from '@/pages/Mail'
 import { MyPrs } from '@/pages/MyPrs'
+import { Mini } from '@/pages/Mini'
 import { NotFound } from '@/pages/NotFound'
 import { People } from '@/pages/People'
 import { Person } from '@/pages/Person'
@@ -18,6 +19,7 @@ export default function App() {
   return (
     <BrowserRouter>
       <Routes>
+        <Route path="mini" element={<Mini />} />
         <Route element={<Layout />}>
           <Route index element={<Home />} />
           <Route path="jira/:key" element={<Feature />} />

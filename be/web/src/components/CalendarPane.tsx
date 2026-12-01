@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { ChevronLeft, ChevronRight, FileText, RefreshCw, Video } from 'lucide-react'
 
+import { ExtLink } from '@/components/ExtLink'
 import { SectionState } from '@/components/TableSection'
 import { Button } from '@/components/ui/button'
 import { useCalendar } from '@/hooks/queries'
@@ -11,7 +12,9 @@ import { cn } from '@/lib/utils'
 const time = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
 
 // The right edge of the home page: one day of your Google Calendar, today unless you step to another
-export function CalendarPane() {
+// cmuxLinks opens its links in cmux instead of this browser, for the mini page
+export function CalendarPane({ cmuxLinks = false }: { cmuxLinks?: boolean }) {
+  const A = cmuxLinks ? ExtLink : 'a'
   const now = useNow()
   const today = localDay(now)
   const [day, setDay] = useState(today)
@@ -72,7 +75,7 @@ export function CalendarPane() {
               <ul className="flex flex-wrap gap-1 border-b p-2">
                 {allDay.map((e) => (
                   <li key={e.id} className="rounded-md bg-muted px-2 py-0.5 text-xs">
-                    <EventTitle event={e} />
+                    <EventTitle event={e} A={A} />
                   </li>
                 ))}
               </ul>
@@ -97,10 +100,10 @@ export function CalendarPane() {
                     </span>
                     <div className="flex min-w-0 flex-1 items-start gap-1">
                       <span className="min-w-0 flex-1 break-words">
-                        <EventTitle event={e} />
+                        <EventTitle event={e} A={A} />
                       </span>
                       {e.doc_url && (
-                        <a
+                        <A
                           href={e.doc_url}
                           target="_blank"
                           rel="noreferrer"
@@ -108,10 +111,10 @@ export function CalendarPane() {
                           className="text-muted-foreground hover:text-primary"
                         >
                           <FileText className="size-4" />
-                        </a>
+                        </A>
                       )}
                       {e.meet_url && (
-                        <a
+                        <A
                           href={e.meet_url}
                           target="_blank"
                           rel="noreferrer"
@@ -119,7 +122,7 @@ export function CalendarPane() {
                           className="text-muted-foreground hover:text-primary"
                         >
                           <Video className="size-4" />
-                        </a>
+                        </A>
                       )}
                     </div>
                   </li>
@@ -133,12 +136,12 @@ export function CalendarPane() {
   )
 }
 
-function EventTitle({ event }: { event: CalEvent }) {
+function EventTitle({ event, A }: { event: CalEvent; A: typeof ExtLink | 'a' }) {
   if (!event.html_link) return <>{event.title}</>
   return (
-    <a href={event.html_link} target="_blank" rel="noreferrer" className="hover:underline">
+    <A href={event.html_link} target="_blank" rel="noreferrer" className="hover:underline">
       {event.title}
-    </a>
+    </A>
   )
 }
 

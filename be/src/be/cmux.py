@@ -177,6 +177,33 @@ def new_pane(cmux: str, window: str, workspace: str, command: str) -> None:
         raise click.ClickException(f"could not open a pane in cmux workspace {workspace}")
 
 
+def new_browser_pane(cmux: str, window: str, workspace: str, url: str) -> None:
+    """Split a focused browser pane showing url off to the right of workspace."""
+    result = subprocess.run(
+        [
+            cmux,
+            "new-pane",
+            "--type",
+            "browser",
+            "--direction",
+            "right",
+            "--url",
+            url,
+            "--window",
+            window,
+            "--workspace",
+            workspace,
+            "--focus",
+            "true",
+        ],
+        capture_output=True,
+        text=True,
+    )
+    if result.returncode != 0:
+        sys.stderr.write(result.stderr)
+        raise click.ClickException(f"could not open a browser pane in cmux workspace {workspace}")
+
+
 def focus_existing(cmux: str, title: str) -> bool:
     """Switch to the open workspace titled title; False if there is none."""
     found = find_workspace(cmux, title)

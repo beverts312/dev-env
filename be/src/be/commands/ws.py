@@ -394,6 +394,25 @@ def cloud_issue(text: str, model: str | None = None, window: str | None = None) 
     )
 
 
+LINK_WORKSPACE = "general"
+
+
+def open_url(url: str) -> str:
+    """Open url in a new browser pane of the general workspace, and switch to it. Returns the
+    workspace's name."""
+    parts = urllib.parse.urlsplit(url)
+    if parts.scheme not in ("http", "https") or not parts.netloc:
+        raise click.ClickException(f"{url} is not an http or https link")
+    binary = cmux.start()
+    found = cmux.find_workspace(binary, LINK_WORKSPACE)
+    if found is None:
+        raise click.ClickException(f"no cmux workspace named {LINK_WORKSPACE} is open")
+    window, workspace = found
+    cmux.new_browser_pane(binary, window, workspace, url)
+    cmux.show_workspace(binary, window, workspace)
+    return LINK_WORKSPACE
+
+
 def mail_action(path: Path, prompt: str, name: str, model: str | None = None, window: str | None = None) -> None:
     """Open a cmux workspace running claude on prompt, then the email saved at path, in ws.dir or home."""
     if not model:

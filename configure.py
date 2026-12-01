@@ -32,17 +32,6 @@ def shell_config_path(shell_name: str) -> Path:
     return Path.home() / f".{shell_name}rc"
 
 
-def prompt_notes_dir(default: str) -> Path:
-    try:
-        response = input(f"Notes directory [{default}]: ").strip()
-    except (EOFError, KeyboardInterrupt):
-        print(file=sys.stderr)
-        sys.exit(1)
-    if not response:
-        response = default
-    return expand_path(response)
-
-
 def write_benvrc(
     notes_dir: Path,
     dev_env_home: Path,
@@ -166,7 +155,7 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument(
         "--notes",
-        help="Notes directory for .benvrc (prompted if omitted, default: ~/notes)",
+        help="Notes directory for .benvrc (default: ~/notes)",
     )
     parser.add_argument(
         "--default-git-remote",
@@ -214,7 +203,7 @@ def parse_args() -> argparse.Namespace:
 def main() -> None:
     args = parse_args()
 
-    notes_dir = expand_path(args.notes) if args.notes else prompt_notes_dir("~/notes")
+    notes_dir = expand_path(args.notes or "~/notes")
     dev_env_home = expand_path(args.dev_env_home)
     shell_name = args.default_shell or detect_shell()
     shell_config = shell_config_path(shell_name)

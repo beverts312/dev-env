@@ -314,7 +314,7 @@ function SkillIcon({ name }: { name: string }) {
 }
 
 // a new workspace, or a new claude session, in a cmux workspace, in one of notes.dir's or obsidian.dir's folders
-function NewSessionMenu() {
+export function NewSessionMenu() {
   const [open, setOpen] = useState(false);
   const [creating, setCreating] = useState(false);
   const run = useAction(api.newSession);

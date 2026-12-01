@@ -1,3 +1,4 @@
+import json
 import os
 
 import click
@@ -1254,3 +1255,58 @@ def test_people(serve, tmp_path, monkeypatch):
         resp = c.put("/api/people/pat_lee", json={"fields": fields})
         assert resp.status_code == 422 and resp.json()["message"] == message
     assert c.put("/api/people/nope", json={"fields": {}}).status_code == 422
+
+
+def test_open_url(serve, monkeypatch):
+    c, _, _, _ = serve
+    opened = []
+    monkeypatch.setattr(ws, "open_url", lambda url: opened.append(url) or "link-example.com/x")
+    resp = c.post("/api/open-url", json={"url": " https://example.com/x "})
+    assert resp.json() == {"message": "opened link-example.com/x in cmux"}
+    assert opened == ["https://example.com/x"]
+    for bad in ("file:///etc/passwd", "javascript:alert(1)", "example.com", ""):
+        assert c.post("/api/open-url", json={"url": bad}).status_code == 400
+    assert len(opened) == 1
+
+
+def test_open_url_reports_failure(serve, monkeypatch):
+    c, _, _, _ = serve
+
+    def fail(url):
+        raise click.ClickException("cmux not found")
+
+    monkeypatch.setattr(ws, "open_url", fail)
+    resp = c.post("/api/open-url", json={"url": "https://example.com"})
+    assert resp.status_code == 422 and "cmux not found" in resp.json()["message"]
+
+
+def _stub_open_url(monkeypatch, workspace=("window:1", "workspace:2")):
+    calls = []
+    monkeypatch.setattr(cmux, "start", lambda: "cmux")
+    monkeypatch.setattr(cmux, "find_workspace", lambda binary, title: workspace if title == "general" else None)
+    monkeypatch.setattr(cmux, "new_browser_pane", lambda binary, window, ws_, url: calls.append(("pane", window, ws_, url)))
+    monkeypatch.setattr(cmux, "show_workspace", lambda binary, window, ws_: calls.append(("show", window, ws_)))
+    return calls
+
+
+def test_open_url_adds_a_browser_pane_to_the_general_workspace(monkeypatch):
+    calls = _stub_open_url(monkeypatch)
+    assert ws.open_url("https://github.com/acme/api/pull/7") == "general"
+    assert calls == [
+        ("pane", "window:1", "workspace:2", "https://github.com/acme/api/pull/7"),
+        ("show", "window:1", "workspace:2"),
+    ]
+
+
+def test_open_url_needs_a_general_workspace(monkeypatch):
+    calls = _stub_open_url(monkeypatch, workspace=None)
+    with pytest.raises(click.ClickException, match="general"):
+        ws.open_url("https://example.com")
+    assert calls == []
+
+
+def test_open_url_refuses_other_schemes(monkeypatch):
+    calls = _stub_open_url(monkeypatch)
+    with pytest.raises(click.ClickException):
+        ws.open_url("file:///etc/passwd")
+    assert calls == []

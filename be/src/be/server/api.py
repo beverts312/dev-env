@@ -10,6 +10,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import click
 from fastapi import APIRouter, HTTPException, Request
@@ -606,6 +607,29 @@ def cloud_issue(body: CloudIssue, request: Request) -> dict:
             raise ActionFailed("cloud issue: cmux could not open a workspace") from e
     log.info("opened /cloud-issue")
     return {"message": "opened claude to file a cloud issue"}
+
+
+class OpenUrl(BaseModel):
+    url: str
+
+
+@router.post("/open-url")
+def open_url(body: OpenUrl, request: Request) -> dict:
+    """Open a link in a new browser pane of the general cmux workspace."""
+    url = body.url.strip()
+    if urlsplit(url).scheme not in ("http", "https"):
+        raise HTTPException(400, "only http and https links open")
+    with state(request).lock:
+        try:
+            name = ws.open_url(url)
+        except click.ClickException as e:
+            log.warning("opening %s failed: %s", url, e.format_message())
+            raise ActionFailed(f"{url}: {e.format_message()}") from e
+        except click.exceptions.Exit as e:
+            log.warning("opening %s failed: cmux could not open a workspace", url)
+            raise ActionFailed(f"{url}: cmux could not open a workspace") from e
+    log.info("opened %s in cmux as %s", url, name)
+    return {"message": f"opened {name} in cmux"}
 
 
 @router.get("/jira/features/{key}")

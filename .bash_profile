@@ -1,5 +1,6 @@
 source $DEV_ENV_HOME/aliases/aws.sh
 source $DEV_ENV_HOME/aliases/azure.sh
+source $DEV_ENV_HOME/aliases/be.sh
 source $DEV_ENV_HOME/aliases/docker.sh
 source $DEV_ENV_HOME/aliases/gcp.sh
 source $DEV_ENV_HOME/aliases/git.sh

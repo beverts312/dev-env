@@ -324,6 +324,7 @@ export const api = {
     request<BulkDone>('POST', '/prs/bulk', { action, prs, table }),
   starred: (prs: string[]) => request<StarredData>('POST', '/prs/starred', { prs }),
   openWorkspace: (name: string) => request<Done>('POST', `/workspaces/${segment(name)}/open`),
+  openUrl: (url: string) => request<Done>('POST', '/open-url', { url }),
   openNotes: () => request<Done>('POST', '/notes/vscode'),
   openConfigs: () => request<Done>('POST', '/configs/vscode'),
   openObsidian: () => request<Done>('POST', '/obsidian/open'),
