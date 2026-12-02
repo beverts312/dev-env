@@ -10,12 +10,19 @@ export const tableKey = (table: TableId) => ['table', table] as const
 export function useTable<T extends TableId>(table: T) {
   const qc = useQueryClient()
   const query = useQuery({ queryKey: tableKey(table), queryFn: () => api.table(table) })
+  // part rereads only the Jira tree's issues or its PRs
   const refresh = useMutation({
-    mutationFn: () => api.table(table, true),
+    mutationFn: (part?: 'jira' | 'prs') => api.table(table, true, part),
     onSuccess: (data) => qc.setQueryData(tableKey(table), data),
     onError: (e) => toast.error(e.message),
   })
-  return { ...query, refresh: () => refresh.mutate(), refreshing: refresh.isPending }
+  return {
+    ...query,
+    refresh: () => refresh.mutate(undefined),
+    refreshPart: (part: 'jira' | 'prs') => refresh.mutate(part),
+    refreshing: refresh.isPending,
+    refreshingPart: refresh.isPending ? (refresh.variables ?? null) : null,
+  }
 }
 
 export function useMeta() {

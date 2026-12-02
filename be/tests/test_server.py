@@ -161,6 +161,34 @@ def test_issue_tree_prs(serve, monkeypatch):
     assert rows[1]["prs"][0]["draft"] is True
 
 
+def test_issue_tree_refreshes_by_part(serve, monkeypatch):
+    c, _, _, _ = serve
+    monkeypatch.setenv("JIRA_URL", "https://x.atlassian.net")
+    jira_reads, asked = [], []
+
+    def issue_tree():
+        jira_reads.append(1)
+        return [dict(i, children=[dict(c) for c in i["children"]]) for i in ISSUES]
+
+    def issue_prs(keys, org=None):
+        asked.append(keys)
+        return {"ACME-12": [PRS[0]]}
+
+    monkeypatch.setattr(jira, "issue_tree", issue_tree)
+    monkeypatch.setattr(github, "issue_prs", issue_prs)
+    table(c, "jira")
+    jira_reads.clear()
+    asked.clear()
+    # PRs alone don't read Jira
+    c.get("/api/tables/jira?refresh=true&part=prs")
+    assert jira_reads == [] and len(asked) == 1
+    asked.clear()
+    # Jira alone keeps the PRs it already found
+    rows = c.get("/api/tables/jira?refresh=true&part=jira").json()["rows"]
+    assert jira_reads == [1] and asked == []
+    assert [p["number"] for p in rows[0]["children"][0]["prs"]] == [7]
+
+
 def test_issue_tree_survives_pr_failure(serve, monkeypatch, caplog):
     c, _, _, _ = serve
     monkeypatch.setenv("JIRA_URL", "https://x.atlassian.net")

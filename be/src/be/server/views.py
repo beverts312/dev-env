@@ -59,13 +59,19 @@ def workspace_rows() -> list[dict]:
     ]
 
 
-def fetch_table(table: str) -> list[dict] | str:
-    """The table's rows, or the error message from looking them up."""
-    log.debug("fetching %s", table)
+def fetch_table(table: str, part: str = "", old: list[dict] | str | None = None) -> list[dict] | str:
+    """The table's rows, or the error message from looking them up. For the Jira tree, part "prs" rereads
+    only the issues' PRs and "jira" only the issues, keeping the PRs already found for those it knew,
+    both from the old rows; with no old rows, or no part, it reads both."""
+    log.debug("fetching %s %s", table, part)
     try:
-        if table == "jira":
-            rows = jira.issue_tree()
+        if table == "jira" and part == "prs" and isinstance(old, list):
+            rows = old
             attach_prs(rows)
+        elif table == "jira":
+            rows = jira.issue_tree()
+            known = {i["key"]: i["prs"] for i in tree_issues(old)} if part == "jira" and isinstance(old, list) else {}
+            attach_prs(rows, known)
         elif table == "workspaces":
             rows = workspace_rows()
         else:
@@ -81,13 +87,17 @@ def fetch_table(table: str) -> list[dict] | str:
     return message
 
 
-def attach_prs(issues: list[dict]) -> None:
-    """Set each issue's "prs" to the open PRs naming its key; a GitHub failure leaves them empty, so
-    the tree still shows."""
-    nodes = tree_issues(issues)
+def attach_prs(issues: list[dict], known: dict[str, list[dict]] | None = None) -> None:
+    """Set each issue's "prs" to the open PRs naming its key, or to what known has for it; a GitHub
+    failure leaves them empty, so the tree still shows."""
+    known = known or {}
+    nodes = [issue for issue in tree_issues(issues) if issue["key"] not in known]
+    for issue in tree_issues(issues):
+        if issue["key"] in known:
+            issue["prs"] = known[issue["key"]]
     try:
         org, _ = config.resolve("work_org")
-        found = github.issue_prs([issue["key"] for issue in nodes], org or None)
+        found = github.issue_prs([issue["key"] for issue in nodes], org or None) if nodes else {}
     except click.ClickException as e:
         log.warning("finding the issues' PRs failed: %s", e.format_message())
         found = {}

@@ -145,15 +145,16 @@ def meta(request: Request) -> dict:
 
 
 @router.get("/tables/{table}")
-def table(table: str, request: Request, refresh: bool = False) -> dict:
+def table(table: str, request: Request, refresh: bool = False, part: str = "") -> dict:
     """The table's rows, or its error. Workspaces are always read afresh; the Jira tree is fetched
-    the first time and on refresh; a PR table only on refresh, so rows is null until then."""
+    the first time and on refresh, or with part "jira" or "prs" only that half of it; a PR table only on
+    refresh, so rows is null until then."""
     if table not in views.TABLES:
         raise HTTPException(404, f"no table {table}")
     s = state(request)
     with s.lock:
         if table == "workspaces" or refresh or (table == "jira" and table not in s.loaded):
-            s.loaded[table] = views.fetch_table(table)
+            s.loaded[table] = views.fetch_table(table, part, s.loaded.get(table))
         found = s.loaded.get(table)
         out: dict = {"table": table, "rows": None, "error": None}
         if isinstance(found, str):

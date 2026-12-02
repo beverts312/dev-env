@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router'
-import { ChevronRight, Code, FolderOpen, FolderPlus, GitPullRequest, GitPullRequestDraft, Play, Plus } from 'lucide-react'
+import { ChevronRight, Code, FolderOpen, FolderPlus, GitPullRequest, GitPullRequestDraft, Play, Plus, RefreshCw } from 'lucide-react'
 
 import { CloudIssueDialog } from '@/components/CloudIssueDialog'
 import { MultiFilter } from '@/components/MultiFilter'
@@ -42,13 +42,26 @@ export function IssueTree() {
       title="jira issues"
       shown={issues ? count : undefined}
       hidden={total - count}
-      onRefresh={data.refresh}
-      refreshing={data.refreshing}
       actions={
-        <Button variant="ghost" size="sm" className="text-muted-foreground" onClick={() => setFiling(true)}>
-          <Plus />
-          new cloud issue
-        </Button>
+        <>
+          <Button variant="ghost" size="sm" className="text-muted-foreground" onClick={() => setFiling(true)}>
+            <Plus />
+            new cloud issue
+          </Button>
+          {(['jira', 'prs'] as const).map((part) => (
+            <Button
+              key={part}
+              variant="ghost"
+              size="sm"
+              className="text-muted-foreground"
+              onClick={() => data.refreshPart(part)}
+              disabled={data.refreshing}
+            >
+              <RefreshCw className={cn(data.refreshingPart === part && 'animate-spin')} />
+              refresh {part === 'prs' ? 'PRs' : 'jira'}
+            </Button>
+          ))}
+        </>
       }
       toolbar={toolbar}
     >

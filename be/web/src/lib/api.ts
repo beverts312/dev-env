@@ -314,8 +314,8 @@ const segment = encodeURIComponent
 
 export const api = {
   meta: () => request<Meta>('GET', '/meta'),
-  table: <T extends TableId>(table: T, refresh = false) =>
-    request<TableData<T>>('GET', `/tables/${table}${refresh ? '?refresh=true' : ''}`),
+  table: <T extends TableId>(table: T, refresh = false, part?: 'jira' | 'prs') =>
+    request<TableData<T>>('GET', `/tables/${table}${refresh ? `?refresh=true${part ? `&part=${part}` : ''}` : ''}`),
   review: (repo: string, number: number, agent: string) =>
     request<Done>('POST', '/prs/review', { repo, number, agent }),
   mineAction: (action: MineAction, repo: string, number: number) =>
