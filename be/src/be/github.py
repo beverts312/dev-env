@@ -122,6 +122,7 @@ def run_gh(*args: str) -> subprocess.CompletedProcess:
 PR_FIELDS = """
 fragment PrFields on PullRequest {
   number
+  state
   title
   isDraft
   reviewDecision
@@ -187,7 +188,8 @@ def search_prs(qualifier: str) -> list[dict]:
         if not page.get("hasNextPage"):
             break
         after = page["endCursor"]
-    prs = [pr_from_node(node) for node in nodes if node]
+    # the search index lags GitHub, so a PR merged or closed moments ago can still turn up as open
+    prs = [pr_from_node(node) for node in nodes if node and node.get("state", "OPEN") == "OPEN"]
     return sorted(prs, key=lambda pr: (pr["repo"], pr["number"]))
 
 
