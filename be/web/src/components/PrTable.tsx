@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { ExternalLink, Search, Star } from 'lucide-react'
+import { ClipboardCopy, ExternalLink, Search, Star } from 'lucide-react'
 import { useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 
@@ -102,6 +102,26 @@ function PrTableView({ table, title, data }: { table: PrViewId; title: string; d
     }
   }
 
+  // a Slack message asking for reviews on the shown PRs, as HTML so Slack pastes the links as links
+  const copyReviewRequest = async () => {
+    const esc = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    const html = `<p>Could I get reviews on these PRs?</p><ul>${shown
+      .map((p) => `<li><a href="${p.url}">${esc(prName(p))}</a> ${esc(p.title)}</li>`)
+      .join('')}</ul>`
+    const text = `Could I get reviews on these PRs?\n${shown.map((p) => `• ${prName(p)} ${p.title}\n  ${p.url}`).join('\n')}`
+    try {
+      await navigator.clipboard.write([
+        new ClipboardItem({
+          'text/html': new Blob([html], { type: 'text/html' }),
+          'text/plain': new Blob([text], { type: 'text/plain' }),
+        }),
+      ])
+      toast.success(`copied a review request for ${shown.length} PR${shown.length === 1 ? '' : 's'}`)
+    } catch (e) {
+      toast.error((e as Error).message)
+    }
+  }
+
   const toolbar = (
     <>
       <FilterSelect label="checks" value={filters.checks} options={CHECKS} onChange={(checks) => setFilters({ ...filters, checks })} />
@@ -152,6 +172,14 @@ function PrTableView({ table, title, data }: { table: PrViewId; title: string; d
       onRefresh={data.refresh}
       refreshing={data.refreshing}
       toolbar={toolbar}
+      actions={
+        mine && (
+          <Button variant="ghost" size="sm" className="text-muted-foreground" onClick={copyReviewRequest} disabled={!shown.length}>
+            <ClipboardCopy />
+            request reviews
+          </Button>
+        )
+      }
     >
       {bulk && rows && rows.length > 0 && (
         <BulkBar picked={pickedShown} mine={mine} onRun={runBulk} />
