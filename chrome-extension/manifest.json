@@ -1,0 +1,15 @@
+{
+  "manifest_version": 3,
+  "name": "be PR comments review",
+  "version": "1.0.0",
+  "description": "Adds a button to your GitHub pull requests that runs /pr-comments-review on them through the local be server.",
+  "host_permissions": ["http://127.0.0.1:8765/*"],
+  "background": { "service_worker": "background.js" },
+  "content_scripts": [
+    {
+      "matches": ["https://github.com/*"],
+      "js": ["content.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}

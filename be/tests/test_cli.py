@@ -1,4 +1,5 @@
 import json
+import json
 import os
 import subprocess
 from pathlib import Path
@@ -881,6 +882,22 @@ def test_pr_review_switches_to_open_review(tmp_path, monkeypatch):
     result = CliRunner().invoke(cli, ["pr", "review", "acme/api", "7", "--parent", str(tmp_path)])
     assert result.exit_code == 0, result.output
     assert titles == ["pr-api-7"]
+
+
+def test_pr_comments_review_runs_its_own_skill(tmp_path, monkeypatch):
+    from be.commands import pr
+
+    monkeypatch.setattr(pr, "clone_or_reuse", lambda slug, dest: None)
+    monkeypatch.setattr(cmux, "start", lambda: "cmux")
+    monkeypatch.setattr(cmux, "focus_existing", lambda binary, title: False)
+    monkeypatch.setattr(cmux, "find_group", lambda binary, name: "workspace_group:1")
+    calls = []
+    monkeypatch.setattr(cmux, "new_workspace", lambda binary, args: calls.append(args) or "")
+    pr.open_review("acme/api", 7, str(tmp_path), skill="pr-comments-review")
+    args = calls[0]
+    assert args[args.index("--name") + 1] == "prc-api-7"
+    command = json.loads(args[args.index("--layout") + 1])["children"][0]["pane"]["surfaces"][0]["command"]
+    assert "/pr-comments-review acme/api 7" in command
 
 
 def test_link_issue_and_issue_workspaces(tmp_path):

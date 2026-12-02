@@ -540,6 +540,24 @@ def test_review(serve):
     assert reviews == [("acme/api", 7, parent, "claude", None, None)]
 
 
+def test_comments_review(serve):
+    c, _, reviews, parent = serve
+    resp = c.post("/api/prs/comments-review", json={"repo": "acme/api", "number": 7})
+    assert resp.json() == {"message": "opened acme/api#7"}
+    assert reviews == [("acme/api", 7, parent, "claude", None, None, "pr-comments-review")]
+
+
+def test_comments_review_shows_errors(serve, monkeypatch):
+    c, _, _, _ = serve
+
+    def fail(*args):
+        raise click.ClickException("clone failed")
+
+    monkeypatch.setattr(pr, "open_review", fail)
+    resp = c.post("/api/prs/comments-review", json={"repo": "acme/api", "number": 7})
+    assert resp.status_code == 422 and "clone failed" in resp.json()["message"]
+
+
 def test_review_uses_posted_agent(serve):
     c, _, reviews, parent = serve
     c.post("/api/prs/review", json={"repo": "acme/api", "number": 7, "agent": "cursor"})

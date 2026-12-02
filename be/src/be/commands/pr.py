@@ -78,6 +78,10 @@ def review_model(agent: str, claude_model: str | None, cursor_model: str | None)
     return chosen or ""
 
 
+# the skills a PR workspace can run, each with the prefix of the workspace's name
+SKILLS = {"pr-review": "pr", "pr-comments-review": "prc"}
+
+
 @click.group()
 def pr() -> None:
     """Pull request helpers."""
@@ -148,19 +152,20 @@ def open_review(
     agent: str = "claude",
     claude_model: str | None = None,
     cursor_model: str | None = None,
+    skill: str = "pr-review",
 ) -> None:
     root = Path(parent or ".").expanduser().resolve()
     root.mkdir(parents=True, exist_ok=True)
     short = slug.rsplit("/", 1)[-1]
     dest = root / short
-    name = f"pr-{short}-{number}"
+    name = f"{SKILLS[skill]}-{short}-{number}"
     binary = cmux.start()
     # a review that is already open is shown as is, without updating the checkout
     if cmux.focus_existing(binary, name):
         return
     clone_or_reuse(slug, dest)
 
-    prompt = f"/pr-review {slug} {number}"
+    prompt = f"/{skill} {slug} {number}"
     agent = agent.lower()
     group = cmux.find_group(binary, PR_GROUP)
     args = [

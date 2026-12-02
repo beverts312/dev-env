@@ -181,8 +181,7 @@ class PrRef(BaseModel):
     agent: str | None = None
 
 
-@router.post("/prs/review")
-def review(body: PrRef, request: Request) -> dict:
+def open_pr_skill(body: PrRef, request: Request, skill: str) -> dict:
     s = state(request)
     with s.lock:
         try:
@@ -193,12 +192,24 @@ def review(body: PrRef, request: Request) -> dict:
                 s.review_agent(body.agent),
                 s.setting("claude.pr.model", s.claude_model),
                 s.setting("cursor.pr.model", s.cursor_model),
+                *([skill] if skill != "pr-review" else []),
             )
         except click.ClickException as e:
-            log.warning("reviewing %s#%s failed: %s", body.repo, body.number, e.format_message())
+            log.warning("running %s on %s#%s failed: %s", skill, body.repo, body.number, e.format_message())
             raise ActionFailed(f"{body.repo}#{body.number}: {e.format_message()}") from e
-    log.info("opened %s#%s for review", body.repo, body.number)
+    log.info("opened %s#%s for %s", body.repo, body.number, skill)
     return {"message": f"opened {body.repo}#{body.number}"}
+
+
+@router.post("/prs/review")
+def review(body: PrRef, request: Request) -> dict:
+    return open_pr_skill(body, request, "pr-review")
+
+
+@router.post("/prs/comments-review")
+def comments_review(body: PrRef, request: Request) -> dict:
+    """Open the PR in a workspace with the agent running /pr-comments-review on it."""
+    return open_pr_skill(body, request, "pr-comments-review")
 
 
 class Bulk(BaseModel):
