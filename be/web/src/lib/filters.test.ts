@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import type { Issue, Pr } from '@/lib/api'
-import { countTree, filterTree, PR_DEFAULTS, prShown, toggleAll } from '@/lib/filters'
+import { countTree, filterTree, PR_DEFAULTS, prShown, toggleAll, toggleHidden } from '@/lib/filters'
 
 const pr = (over: Partial<Pr>): Pr => ({
   number: 1,
@@ -39,6 +39,16 @@ describe('prShown', () => {
     expect(prShown(pr({}), { ...PR_DEFAULTS, authors: ['dev', 'ops'] }, false)).toBe(true)
     expect(prShown(pr({}), { ...PR_DEFAULTS, authors: ['ops'] }, false)).toBe(false)
     expect(toggleAll(toggleAll({ ...PR_DEFAULTS, authors: ['ops'] })).authors).toEqual(['ops'])
+  })
+
+  it('hides the PRs marked hidden until showHidden, and keeps them across toggleAll', () => {
+    const hidden = toggleHidden(PR_DEFAULTS, pr({}))
+    expect(hidden.hidden).toEqual(['acme/api#1'])
+    expect(prShown(pr({}), hidden, false)).toBe(false)
+    expect(prShown(pr({ number: 2 }), hidden, false)).toBe(true)
+    expect(prShown(pr({}), { ...hidden, showHidden: true }, false)).toBe(true)
+    expect(toggleAll(toggleAll(hidden)).hidden).toEqual(['acme/api#1'])
+    expect(toggleHidden(hidden, pr({})).hidden).toEqual([])
   })
 
   it('toggles every filter off, then back to the defaults, keeping the search', () => {

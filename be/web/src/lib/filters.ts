@@ -1,9 +1,18 @@
-import type { Issue, Pr, PrViewId } from '@/lib/api'
+import { prName, type Issue, type Pr, type PrViewId } from '@/lib/api'
 import { usePersistent } from '@/lib/store'
 
 // the PR tables' filters, defaulting to what `pr ls` shows: passing checks, not drafts, not by Renovate.
-// authors shows only the PRs by any checked author; none checked shows all
-export type PrFilters = { checks: string; draft: string; renovate: boolean; search: string; authors?: string[] }
+// authors shows only the PRs by any checked author; none checked shows all. hidden holds the PRs
+// marked hidden, by prName, which showHidden brings back
+export type PrFilters = {
+  checks: string
+  draft: string
+  renovate: boolean
+  search: string
+  authors?: string[]
+  hidden?: string[]
+  showHidden?: boolean
+}
 
 export const ALL = 'all'
 export const CHECKS = ['pass', 'fail', 'pending', 'none']
@@ -22,6 +31,12 @@ export const STATUS_STYLES: Record<string, string> = {
   done: 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400',
 }
 
+export function toggleHidden(f: PrFilters, p: Pr): PrFilters {
+  const name = prName(p)
+  const hidden = f.hidden ?? []
+  return { ...f, hidden: hidden.includes(name) ? hidden.filter((h) => h !== name) : [...hidden, name] }
+}
+
 export const PR_DEFAULTS: PrFilters = { checks: 'pass', draft: 'no', renovate: true, search: '' }
 
 export function usePrFilters(table: PrViewId) {
@@ -30,6 +45,7 @@ export function usePrFilters(table: PrViewId) {
 
 export function prShown(p: Pr, f: PrFilters, mine: boolean): boolean {
   // your PRs are never by Renovate, so they skip that filter
+  if (!f.showHidden && f.hidden?.includes(prName(p))) return false
   if (!mine && f.renovate && p.renovate) return false
   if (f.checks !== ALL && p.checks !== f.checks) return false
   if (f.draft !== ALL && (p.draft ? 'yes' : 'no') !== f.draft) return false
@@ -40,11 +56,11 @@ export function prShown(p: Pr, f: PrFilters, mine: boolean): boolean {
 
 export const filtersOn = (f: PrFilters) => f.renovate || f.checks !== ALL || f.draft !== ALL
 
-// like --all: clear every filter, or turn them all back on; the search and authors stay
+// like --all: clear every filter, or turn them all back on; the search, authors and hidden PRs stay
 export function toggleAll(f: PrFilters): PrFilters {
   return filtersOn(f)
     ? { ...f, checks: ALL, draft: ALL, renovate: false }
-    : { ...PR_DEFAULTS, search: f.search, authors: f.authors }
+    : { ...PR_DEFAULTS, search: f.search, authors: f.authors, hidden: f.hidden, showHidden: f.showHidden }
 }
 
 // the Jira tree's filters: the issues in any checked project and status; none checked shows all.

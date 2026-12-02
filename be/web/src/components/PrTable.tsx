@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { ClipboardCopy, ExternalLink, Search, Star } from 'lucide-react'
+import { ClipboardCopy, Eye, EyeOff, ExternalLink, Search, Star } from 'lucide-react'
 import { useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 
@@ -15,7 +15,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { tableKey, useAction, useAgent, useStarred, useStarredTable, useTable } from '@/hooks/queries'
 import { ACTION_LABELS, api, prName, type BulkAction, type MineAction, type Pr, type PrTableId, type PrViewId } from '@/lib/api'
-import { ALL, CHECK_STYLES, CHECKS, DRAFT, filtersOn, prShown, toggleAll, usePrFilters } from '@/lib/filters'
+import { ALL, CHECK_STYLES, CHECKS, DRAFT, filtersOn, prShown, toggleAll, toggleHidden, usePrFilters } from '@/lib/filters'
 import { cn } from '@/lib/utils'
 
 // What a PR table draws from: the server's table, or the starred PRs
@@ -74,6 +74,8 @@ function PrTableView({ table, title, data }: { table: PrViewId; title: string; d
     for (const p of rows ?? []) counts.set(p.author, (counts.get(p.author) ?? 0) + 1)
     return [...counts].sort(([a], [b]) => a.localeCompare(b)).map(([value, n]) => ({ value, note: String(n) }))
   }, [rows])
+  const hiddenNames = new Set(filters.hidden ?? [])
+  const hiddenCount = (rows ?? []).filter((p) => hiddenNames.has(prName(p))).length
   // a hidden row is never acted on in bulk
   const pickedShown = shown.filter((p) => picked.has(prName(p)))
   const setPick = (p: Pr, on: boolean) =>
@@ -138,6 +140,12 @@ function PrTableView({ table, title, data }: { table: PrViewId; title: string; d
         <label className="flex items-center gap-2 text-xs text-muted-foreground">
           <Checkbox checked={filters.renovate} onCheckedChange={(on) => setFilters({ ...filters, renovate: on === true })} />
           not by renovate
+        </label>
+      )}
+      {bulk && hiddenCount > 0 && (
+        <label className="flex items-center gap-2 text-xs text-muted-foreground">
+          <Checkbox checked={filters.showHidden === true} onCheckedChange={(on) => setFilters({ ...filters, showHidden: on === true })} />
+          show hidden ({hiddenCount})
         </label>
       )}
       <Button variant="ghost" size="xs" data-nav-allfilters onClick={() => setFilters(toggleAll(filters))}>
@@ -218,7 +226,7 @@ function PrTableView({ table, title, data }: { table: PrViewId; title: string; d
           </TableHeader>
           <TableBody>
             {shown.map((p) => (
-              <TableRow key={prName(p)} data-nav-row data-pr={prName(p)}>
+              <TableRow key={prName(p)} data-nav-row data-pr={prName(p)} className={cn(hiddenNames.has(prName(p)) && 'opacity-50')}>
                 {bulk && (
                   <TableCell>
                     <Checkbox
@@ -269,6 +277,18 @@ function PrTableView({ table, title, data }: { table: PrViewId; title: string; d
                 </TableCell>
                 <TableCell>
                   <div className="flex justify-end gap-1">
+                    {bulk && (
+                      <Button
+                        variant="ghost"
+                        size="icon-xs"
+                        data-nav-hide
+                        aria-label={`${hiddenNames.has(prName(p)) ? 'unhide' : 'hide'} ${prName(p)}`}
+                        title={hiddenNames.has(prName(p)) ? 'unhide' : 'hide'}
+                        onClick={() => setFilters(toggleHidden(filters, p))}
+                      >
+                        {hiddenNames.has(prName(p)) ? <Eye /> : <EyeOff />}
+                      </Button>
+                    )}
                     <Button size="xs" variant="outline" data-nav-primary onClick={() => review.mutate([p])}>
                       review
                     </Button>
