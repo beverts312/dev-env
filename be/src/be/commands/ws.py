@@ -143,7 +143,6 @@ def read_key(fd: int) -> str:
 
 
 LIST_HINT = "enter open, g get, j refresh Jira, d delete, q quit"
-WINDOW_HINT = "enter select, q quit"
 
 
 def paint_list(names: list[str], index: int, *, redraw: bool, hint: str = LIST_HINT) -> None:
@@ -213,64 +212,6 @@ def terminal_surfaces(node: object) -> list[dict]:
     return found
 
 
-def stamp_claude(layout: dict, command: str, cwd: str) -> None:
-    """Set the startup command on the main pane, the one named claude."""
-    surfaces = terminal_surfaces(layout)
-    named = [surface for surface in surfaces if surface.get("name") == "claude"]
-    if named:
-        target = named[0]
-    elif len(surfaces) == 1:
-        target = surfaces[0]
-    else:
-        raise click.ClickException("saved layout has no claude pane")
-    target["command"] = command
-    target["cwd"] = cwd
-    target["focus"] = True
-
-
-def window_labels(binary: str, windows: list[dict]) -> list[str]:
-    """Label each window by its selected workspace, since windows have no titles."""
-    # outside cmux, current-window is just the frontmost window, not ours
-    here = cmux.current_window(binary) if cmux.inside() else None
-    labels = []
-    for window in windows:
-        label = (
-            f"{window.get('index')}: {cmux.window_title(binary, window['id'])}"
-            f" ({window.get('workspace_count', 0)} workspaces)"
-        )
-        labels.append(label + (" - this window" if window["id"] == here else ""))
-    return labels
-
-
-def target_window(binary: str, value: str | None) -> str | None:
-    """Resolve the --window value: pick asks, anything else goes to cmux as is.
-
-    Unset means the caller's window inside cmux, and pick outside it.
-    """
-    if not value:
-        if cmux.inside():
-            return None
-        value = "pick"
-    if value != "pick":
-        return value
-    windows = cmux.list_windows(binary)
-    if len(windows) <= 1:
-        return None
-    labels = window_labels(binary, windows)
-    index = 0
-    while True:
-        chosen = choose(labels, index, hint=WINDOW_HINT)
-        if chosen is None:
-            raise click.Abort()
-        action, index = chosen
-        if action == "open":
-            return windows[index]["id"]
-
-
-def window_args(window: str | None) -> list[str]:
-    return ["--window", window] if window else []
-
-
 def open_vscode(root: Path) -> None:
     """Open a directory, or a .code-workspace file, in VS Code."""
     result = subprocess.run(["open", "-a", "Visual Studio Code", str(root)], capture_output=True, text=True)
@@ -287,7 +228,7 @@ def open_obsidian(vault: Path) -> None:
 
 
 def open_root(root: Path, model: str | None = None, window: str | None = None) -> None:
-    """Open root's saved layout in cmux, or switch to it if it is already open."""
+    """Open root's workspace in cmux, or switch to it if it is already open."""
     if not root.is_dir():
         raise click.ClickException(f"{root} is not a directory")
     if not model:
@@ -296,31 +237,9 @@ def open_root(root: Path, model: str | None = None, window: str | None = None) -
     name = read_manifest(root).get("issue_name") or root.name
     if cmux.focus_existing(binary, name):
         return
-    layout = cmux.get_layout(binary, root.name)
-    if layout is None:
-        # edit_workspace drops the layout when the panes change; build it again and save it
-        details = workspace_details(root)
-        args = ["--name", name, "--cwd", str(root), "--focus", "true"]
-        args += window_args(target_window(binary, window))
-        args += layout_args(root, details["repos"], [Path(d) for d in details["extra_dirs"]], model or "")
-        save_layout(binary, root.name, cmux.new_workspace(binary, args))
-        return
-    stamp_claude(layout, claude_command([], model or ""), str(root))
-    target = target_window(binary, window)
-    cmux.new_workspace(
-        binary,
-        [
-            "--name",
-            name,
-            "--cwd",
-            str(root),
-            "--focus",
-            "true",
-            "--layout",
-            json.dumps(layout),
-            *window_args(target),
-        ],
-    )
+    details = workspace_details(root)
+    layout = layout_for(root, details["repos"], [Path(d) for d in details["extra_dirs"]], model or "")
+    cmux.new_workspace(binary, name, str(root), layout=layout)
 
 
 def start_work(root: Path, key: str, model: str | None = None, window: str | None = None) -> None:
@@ -341,12 +260,10 @@ def claude_pane(root: Path, cwd: Path, extra: list[str], model: str | None, wind
     open_root(root, model, window)
     binary = cmux.start()
     name = read_manifest(root).get("issue_name") or root.name
-    found = cmux.find_workspace(binary, name)
-    if found is None:
+    workspace = cmux.find_workspace(binary, name)
+    if workspace is None:
         raise click.ClickException(f"could not find the open cmux workspace {name}")
-    command = claude_command([], model or "", extra)
-    # new-pane has no --cwd
-    cmux.new_pane(binary, *found, f"cd {shlex.quote(str(cwd))} && {command}")
+    cmux.new_pane(binary, workspace, claude_command([], model or "", extra), str(cwd))
 
 
 def new_session(cwd: Path, model: str | None = None, window: str | None = None) -> None:
@@ -354,20 +271,7 @@ def new_session(cwd: Path, model: str | None = None, window: str | None = None) 
     if not model:
         model, _ = config.resolve("claude.model")
     binary = cmux.start()
-    cmux.new_workspace(
-        binary,
-        [
-            "--name",
-            cwd.name,
-            "--cwd",
-            str(cwd),
-            "--focus",
-            "true",
-            "--command",
-            claude_command([], model or ""),
-            *window_args(target_window(binary, window)),
-        ],
-    )
+    cmux.new_workspace(binary, cwd.name, str(cwd), command=claude_command([], model or ""))
 
 
 def cloud_issue(text: str, model: str | None = None, window: str | None = None) -> None:
@@ -378,20 +282,7 @@ def cloud_issue(text: str, model: str | None = None, window: str | None = None) 
     cwd = Path(parent).expanduser() if parent else Path.home()
     binary = cmux.start()
     command = claude_command([], model or "", [shlex.quote(f"/cloud-issue {text}")])
-    cmux.new_workspace(
-        binary,
-        [
-            "--name",
-            "cloud issue",
-            "--cwd",
-            str(cwd),
-            "--focus",
-            "true",
-            "--command",
-            command,
-            *window_args(target_window(binary, window)),
-        ],
-    )
+    cmux.new_workspace(binary, "cloud issue", str(cwd), command=command)
 
 
 LINK_WORKSPACE = "general"
@@ -404,12 +295,11 @@ def open_url(url: str) -> str:
     if parts.scheme not in ("http", "https") or not parts.netloc:
         raise click.ClickException(f"{url} is not an http or https link")
     binary = cmux.start()
-    found = cmux.find_workspace(binary, LINK_WORKSPACE)
-    if found is None:
+    workspace = cmux.find_workspace(binary, LINK_WORKSPACE)
+    if workspace is None:
         raise click.ClickException(f"no cmux workspace named {LINK_WORKSPACE} is open")
-    window, workspace = found
-    cmux.new_browser_pane(binary, window, workspace, url)
-    cmux.show_workspace(binary, window, workspace)
+    cmux.new_browser_pane(binary, workspace, url)
+    cmux.show_workspace(binary, workspace)
     return LINK_WORKSPACE
 
 
@@ -422,20 +312,7 @@ def mail_action(path: Path, prompt: str, name: str, model: str | None = None, wi
     binary = cmux.start()
     # --add-dir takes several dirs, so -- keeps it from taking the prompt as one
     command = claude_command([path.parent], model or "", ["--", shlex.quote(f"{prompt}\n\nEmail: @{path}")])
-    cmux.new_workspace(
-        binary,
-        [
-            "--name",
-            name,
-            "--cwd",
-            str(cwd),
-            "--focus",
-            "true",
-            "--command",
-            command,
-            *window_args(target_window(binary, window)),
-        ],
-    )
+    cmux.new_workspace(binary, name, str(cwd), command=command)
 
 
 MANIFEST = "workspace.yml"
@@ -597,7 +474,7 @@ def build_layout(root: Path, repos: list[str], extra_dirs: list[Path], model: st
 @config.option("claude.model", "--model", help="Claude model, passed as claude --model.")
 @config.option("work_org", "--org", help="GitHub org for the repos.")
 @config.option(
-    "cmux.window", "--window", help="cmux window to open in: pick, or an index, ref or UUID."
+    "cmux.window", "--window", help="Unused: cmux 2.0 has no windows."
 )
 @config.interactive_option(
     "Prompt for the name, repos, extra dirs and description; by default only without WORK_DIR."
@@ -638,7 +515,7 @@ def create_workspace(
     window: str | None,
     issue_name: str | None = None,
 ) -> None:
-    """Clone repos into work_dir, open it in cmux, and save its layout.
+    """Clone repos into work_dir and open it in cmux.
 
     Without issue_name, it is looked up in Jira when work_dir starts with an issue key.
     """
@@ -659,29 +536,14 @@ def create_workspace(
     checkouts = [repo.rsplit("/", 1)[-1] for repo in repo_names]
 
     binary = cmux.start()
-    args = ["--name", issue_name or root.name, "--cwd", str(root), "--focus", "true"]
-    args += window_args(target_window(binary, window))
-    args += layout_args(root, checkouts, dirs, model)
-    save_layout(binary, root.name, cmux.new_workspace(binary, args))
+    cmux.new_workspace(binary, issue_name or root.name, str(root), layout=layout_for(root, checkouts, dirs, model))
 
 
-def layout_args(root: Path, checkouts: list[str], dirs: list[Path], model: str) -> list[str]:
-    """new-workspace args for claude beside a pane per checkout and extra dir, or claude alone."""
+def layout_for(root: Path, checkouts: list[str], dirs: list[Path], model: str) -> dict:
+    """claude beside a pane per checkout and extra dir, or claude alone."""
     if checkouts or dirs:
-        return ["--layout", json.dumps(build_layout(root, checkouts, dirs, model))]
-    return ["--command", claude_command([], model)]
-
-
-def save_layout(binary: str, name: str, output: str) -> None:
-    """Save the workspace new-workspace reported in output as the layout name."""
-    ref = cmux.workspace_ref(output)
-    if ref is None:
-        raise click.ClickException("cmux did not report the new workspace")
-    code = subprocess.run(
-        [binary, "layout", "save", name, "--workspace", ref, "--overwrite"]
-    ).returncode
-    if code != 0:
-        raise click.exceptions.Exit(code)
+        return build_layout(root, checkouts, dirs, model)
+    return terminal_pane("claude", root, command=claude_command([], model), focus=True)
 
 
 def unsaved_work(checkout: Path) -> bool:
@@ -705,8 +567,7 @@ def edit_workspace(
     """Make root's checkouts match repos (comma separated) and save extra_dirs and description.
 
     Repos not checked out yet are cloned; checkouts no longer listed are deleted, unless they have
-    unsaved work. When the panes change, the saved cmux layout is dropped, so the next open builds it
-    again. Returns the checkouts cloned and removed, and the problems with any that weren't.
+    unsaved work. Returns the checkouts cloned and removed, and the problems with any that weren't.
     """
     # owner/repo clones into a directory named after the repo
     wanted = {repo.rsplit("/", 1)[-1]: repo for repo in parse_csv(repos)}
@@ -734,19 +595,10 @@ def edit_workspace(
             done["removed"].append(name)
 
     manifest = read_manifest(root) or {"name": root.name}
-    old_dirs = manifest.get("extra_dirs") or []
     manifest["description"] = description
     manifest["extra_dirs"] = [str(directory) for directory in dirs]
     (root / MANIFEST).write_text(yaml.safe_dump(manifest, sort_keys=False))
 
-    if done["cloned"] or done["removed"] or manifest["extra_dirs"] != old_dirs:
-        try:
-            binary = cmux.find_cmux()
-            # an earlier edit may have dropped it already
-            if cmux.get_layout(binary, root.name) is not None and not cmux.delete_layout(binary, root.name):
-                raise click.ClickException(f"could not delete cmux layout {root.name}")
-        except click.ClickException as e:
-            done["failed"].append(f"{e.message}; its panes stay as they were")
     return done
 
 
@@ -760,10 +612,10 @@ def edit_workspace(
 )
 @config.option("claude.model", "--model", help="Claude model, passed as claude --model.")
 @config.option(
-    "cmux.window", "--window", help="cmux window to open in: pick, or an index, ref or UUID."
+    "cmux.window", "--window", help="Unused: cmux 2.0 has no windows."
 )
 def open_workspace(name: str, parent: str | None, model: str, window: str | None) -> None:
-    """Open the cmux layout that `ws create` saved for NAME, with Claude in the main pane."""
+    """Open workspace NAME in cmux, with Claude in the main pane."""
     open_root(workspace_root(name, parent), model, window)
 
 
@@ -792,7 +644,7 @@ def get_workspace(name: str, parent: str | None) -> None:
 )
 @config.interactive_option("Select a workspace; enter opens it, g shows it.")
 @config.option(
-    "cmux.window", "--window", help="cmux window to open in: pick, or an index, ref or UUID."
+    "cmux.window", "--window", help="Unused: cmux 2.0 has no windows."
 )
 def list_workspaces(parent: str | None, interactive: bool | None, window: str | None) -> None:
     """List workspaces. Also available as ls."""
@@ -823,7 +675,7 @@ def list_workspaces(parent: str | None, interactive: bool | None, window: str | 
         except click.ClickException as e:
             click.echo(e.message, err=True)
             continue
-        if click.confirm(f"Permanently delete workspace {name} and its cmux layout?"):
+        if click.confirm(f"Permanently delete workspace {name}?"):
             remove_workspace(root)
             entries = workspace_entries(parent)
             index = min(index, max(len(entries) - 1, 0))
@@ -859,37 +711,23 @@ def delete_target(name: str, parent: str | None) -> Path:
     "parent",
     help="Parent directory for a relative NAME (default: current directory).",
 )
-@click.option("--keep-layout", is_flag=True, help="Keep the saved cmux layout.")
 @click.option("--dry-run", is_flag=True, help="Show what would be deleted and stop.")
 @click.option("-y", "--yes", is_flag=True, help="Delete without asking for confirmation.")
-def delete(name: str, parent: str | None, keep_layout: bool, dry_run: bool, yes: bool) -> None:
-    """Delete workspace NAME: its directory and its saved cmux layout. Also available as rm."""
+def delete(name: str, parent: str | None, dry_run: bool, yes: bool) -> None:
+    """Delete workspace NAME: its directory. Also available as rm."""
     root = delete_target(name, parent)
     click.echo(f"directory: {root}")
-    if not keep_layout:
-        click.echo(f"cmux layout: {root.name}")
     if dry_run:
         return
     if not yes:
         click.confirm(f"Permanently delete workspace {root.name}?", abort=True)
-    remove_workspace(root, keep_layout)
+    remove_workspace(root)
 
 
-def remove_workspace(root: Path, keep_layout: bool = False) -> None:
-    """Delete root and, unless keep_layout, the cmux layout saved under its name."""
+def remove_workspace(root: Path) -> None:
+    """Delete root."""
     shutil.rmtree(root)
     click.echo(f"deleted {root}")
-    if keep_layout:
-        return
-    try:
-        binary = cmux.find_cmux()
-    except click.ClickException as e:
-        click.echo(f"{e.message}; layout {root.name} not deleted", err=True)
-        return
-    if cmux.delete_layout(binary, root.name):
-        click.echo(f"deleted cmux layout {root.name}")
-    else:
-        click.echo(f"could not delete cmux layout {root.name}", err=True)
 
 
 ws.add_command(delete, name="rm")

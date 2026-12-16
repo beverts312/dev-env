@@ -75,7 +75,7 @@ SETTINGS = {
         Setting(
             "cmux.window",
             "BE_CMUX_WINDOW",
-            "cmux window for new workspaces: pick, or a window index, ref or UUID",
+            "Unused: cmux 2.0 has no windows to choose between",
         ),
         Setting(
             "server.log_level",

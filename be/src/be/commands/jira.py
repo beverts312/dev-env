@@ -104,7 +104,7 @@ def guided_create(
 @config.option("claude.model", "--model", help="Claude model for a new workspace.")
 @config.option("work_org", "--org", help="GitHub org for a new workspace's repos.")
 @config.option(
-    "cmux.window", "--window", help="cmux window to open in: pick, or an index, ref or UUID."
+    "cmux.window", "--window", help="Unused: cmux 2.0 has no windows."
 )
 def list_issues(
     interactive: bool | None,

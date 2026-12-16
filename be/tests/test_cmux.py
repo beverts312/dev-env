@@ -7,51 +7,68 @@ import pytest
 from be import cmux
 from be.cmux import focus_existing as real_focus_existing
 
-WINDOWS = [{"id": "w1", "index": 1}, {"id": "w2", "index": 2}]
-WORKSPACES = {
-    "w1": [{"ref": "workspace:1", "id": "a", "title": "other", "selected": True}],
-    "w2": [
-        {"ref": "workspace:2", "id": "b", "title": "Fix login", "selected": False},
-        {"ref": "workspace:3", "id": "c", "title": "Fix login", "selected": True},
-    ],
+CREATED = {
+    "workspace_id": "ws_1",
+    "pane_id": "pane_1",
+    "tab_id": "tab_1",
+    "terminal_id": "term_1",
+    "screen_id": "screen_1",
 }
 
 
 @pytest.fixture
 def fake_cmux(monkeypatch):
-    """Stand in for the cmux binary; returns the argv of each call, and lets tests fail commands."""
+    """Stand in for the cmux binary; returns the argv of each call, and lets tests fail commands.
+
+    A call fails when its first words (after --json) are in the failing set.
+    """
     calls = []
     failing = set()
+    counter = iter(range(2, 100))
 
     def run(args, **kwargs):
         calls.append(args)
-        if args[1:3] == ["workspace", "list"]:
-            out = json.dumps({"workspaces": WORKSPACES[args[4]]})
-        else:
-            out = ""
-        code = 1 if args[1] in failing or " ".join(args[1:3]) in failing else 0
-        return subprocess.CompletedProcess(args, code, out, "boom\n" if code else "")
+        words = [a for a in args[1:] if a != "--json"]
+        value = {}
+        if words[:2] == ["workspace", "list"]:
+            value = [
+                {"id": "ws_2", "name": "Fix login"},
+                {"id": "ws_3", "name": "Fix login"},
+            ]
+        elif words[:2] == ["pane", "list"]:
+            value = [{"id": "pane_1", "focused": False}, {"id": "pane_9", "focused": True}]
+        elif words[:3] == ["workspace", "group", "list"]:
+            value = [{"id": "grp_1", "name": "prs"}]
+        elif words[:3] == ["workspace", "group", "create"]:
+            value = {"id": "grp_1", "name": words[4]}
+        elif words[:2] == ["workspace", "create"] or "split" in words:
+            n = next(counter)
+            value = {**CREATED, "workspace_id": f"ws_{n}", "pane_id": f"pane_{n}", "tab_id": f"tab_{n}", "terminal_id": f"term_{n}"}
+        failed = any(" ".join(words[:n]) in failing for n in (1, 2, 3))
+        out = json.dumps({"value": value}) if "--json" in args else ""
+        return subprocess.CompletedProcess(args, 1 if failed else 0, out, "boom\n" if failed else "")
 
     monkeypatch.setattr(subprocess, "run", run)
-    monkeypatch.setattr(cmux, "list_windows", lambda binary: WINDOWS)
     monkeypatch.setattr(cmux, "focus_existing", real_focus_existing)
     return calls, failing
 
 
-def test_find_workspace_searches_every_window(fake_cmux):
-    assert cmux.find_workspace("cmux", "Fix login") == ("w2", "b")
+def words(calls):
+    """Each call's argv without the binary and --json."""
+    return [[a for a in c[1:] if a != "--json"] for c in calls]
+
+
+def test_find_workspace_returns_first_match(fake_cmux):
+    assert cmux.find_workspace("cmux", "Fix login") == "ws_2"
     assert cmux.find_workspace("cmux", "nope") is None
 
 
-def test_focus_existing_selects_the_workspace(fake_cmux, monkeypatch):
+def test_focus_existing_focuses_the_workspace(fake_cmux, monkeypatch):
     calls, _ = fake_cmux
     monkeypatch.setenv("CMUX_WORKSPACE_ID", "x")
     assert cmux.focus_existing("cmux", "Fix login") is True
-    switched = [c for c in calls if c[1:3] != ["workspace", "list"]]
-    assert switched == [
-        ["cmux", "focus-window", "--window", "w2"],
-        ["cmux", "workspace", "select", "--workspace", "b", "--window", "w2"],
-    ]
+    assert words(calls)[-1] == ["workspace", "ws_2", "focus"]
+    assert ["open", "-a", "cmux"] not in calls
 
 
 def test_focus_existing_raises_cmux_from_outside(fake_cmux, monkeypatch):
@@ -61,35 +78,90 @@ def test_focus_existing_raises_cmux_from_outside(fake_cmux, monkeypatch):
     assert calls[-1] == ["open", "-a", "cmux"]
 
 
-def test_focus_existing_none_open(fake_cmux):
-    calls, _ = fake_cmux
-    assert cmux.focus_existing("cmux", "nope") is False
-    assert all(c[1] == "workspace" for c in calls)
-
-
 def test_show_workspace_reports_failure(fake_cmux):
     _, failing = fake_cmux
-    failing.add("workspace select")
+    failing.add("workspace ws_2 focus")
     with pytest.raises(click.ClickException, match="could not switch"):
-        cmux.show_workspace("cmux", "w2", "b")
+        cmux.show_workspace("cmux", "ws_2")
 
 
-def test_window_title_uses_selected_workspace(fake_cmux):
-    assert cmux.window_title("cmux", "w2") == "Fix login"
-    assert cmux.window_title("cmux", "w1") == "other"
-
-
-def test_new_pane_runs_command_in_workspace(fake_cmux):
+def test_new_pane_splits_the_focused_pane_and_types_the_command(fake_cmux):
     calls, _ = fake_cmux
-    cmux.new_pane("cmux", "w2", "c", "claude")
-    assert calls == [
-        ["cmux", "new-pane", "--type", "terminal", "--direction", "right", "--window", "w2",
-         "--workspace", "c", "--command", "claude", "--focus", "true"]
+    cmux.new_pane("cmux", "ws_2", "claude", "/work dir")
+    assert words(calls) == [
+        ["pane", "list", "--workspace", "ws_2"],
+        ["pane", "pane_9", "split", "--right", "--focus"],
+        ["terminal", "term_2", "send", "--text", "cd '/work dir' && claude", "--wait", "none"],
     ]
 
 
 def test_new_pane_reports_failure(fake_cmux):
     _, failing = fake_cmux
-    failing.add("new-pane")
+    failing.add("pane pane_9 split")
     with pytest.raises(click.ClickException, match="could not open a pane"):
-        cmux.new_pane("cmux", "w2", "c", "claude")
+        cmux.new_pane("cmux", "ws_2", "claude", "/work")
+
+
+def test_new_browser_pane_replaces_the_split_terminal(fake_cmux):
+    calls, _ = fake_cmux
+    cmux.new_browser_pane("cmux", "ws_2", "https://x.test")
+    assert words(calls)[2:] == [
+        ["tab", "create", "browser", "--url", "https://x.test", "--pane", "pane_2", "--name", "link"],
+        ["tab", "tab_2", "close"],
+    ]
+
+
+def test_new_workspace_without_layout_runs_command(fake_cmux):
+    calls, _ = fake_cmux
+    assert cmux.new_workspace("cmux", "proj", "/work", command="claude") == "ws_2"
+    assert words(calls) == [
+        ["workspace", "create", "--name", "proj", "--cwd", "/work", "--focus"],
+        ["tab", "tab_2", "rename", "claude"],
+        ["terminal", "term_2", "send", "--text", "claude", "--wait", "none"],
+    ]
+
+
+def test_new_workspace_builds_the_layout_tree(fake_cmux):
+    calls, _ = fake_cmux
+    layout = {
+        "direction": "horizontal",
+        "children": [
+            {"pane": {"surfaces": [{"type": "terminal", "name": "claude", "command": "claude", "focus": True}]}},
+            {
+                "direction": "vertical",
+                "children": [
+                    {"pane": {"surfaces": [{"type": "terminal", "name": "a", "cwd": "/work/a"}]}},
+                    {"pane": {"surfaces": [{"type": "browser", "name": "pr", "url": "https://x.test"}]}},
+                ],
+            },
+        ],
+    }
+    cmux.new_workspace("cmux", "proj", "/work", layout=layout, group="prs")
+    assert words(calls) == [
+        ["workspace", "create", "--name", "proj", "--cwd", "/work", "--focus"],
+        ["workspace", "group", "create", "--name", "prs", "--reuse"],
+        ["workspace", "group", "grp_1", "add", "--workspace", "ws_2"],
+        ["tab", "tab_2", "rename", "claude"],
+        ["terminal", "term_2", "send", "--text", "claude", "--wait", "none"],
+        ["pane", "pane_2", "split", "--right"],
+        ["tab", "tab_3", "rename", "a"],
+        ["terminal", "term_3", "send", "--text", "cd /work/a", "--wait", "none"],
+        ["pane", "pane_3", "split", "--down"],
+        ["tab", "create", "browser", "--url", "https://x.test", "--pane", "pane_4", "--name", "pr"],
+        ["tab", "tab_4", "close"],
+        ["pane", "pane_2", "focus"],
+    ]
+
+
+def test_new_workspace_rejects_a_layout_starting_with_a_browser(fake_cmux):
+    layout = {"pane": {"surfaces": [{"type": "browser", "url": "https://x.test"}]}}
+    with pytest.raises(click.ClickException, match="start with a terminal"):
+        cmux.new_workspace("cmux", "proj", "/work", layout=layout)
+
+
+def test_find_cmux_prefers_the_session_binary(monkeypatch, tmp_path):
+    binary = tmp_path / "cmux"
+    binary.write_text("")
+    binary.chmod(0o755)
+    monkeypatch.setenv("CMUX_TUI_CLI", str(binary))
+    assert cmux.find_cmux() == str(binary)

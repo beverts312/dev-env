@@ -392,8 +392,7 @@ def test_jira_ls_creates_workspace_end_to_end(tmp_path, monkeypatch):
     monkeypatch.setattr(jira_command, "choose", lambda rows, index=0, hint="", actions=(): picks.pop(0))
     monkeypatch.setattr(cmux, "start", lambda: "cmux")
     calls = []
-    monkeypatch.setattr(cmux, "new_workspace", lambda binary, args: calls.append(args) or "")
-    monkeypatch.setattr(cmux, "workspace_ref", lambda output: "workspace:1")
+    monkeypatch.setattr(cmux, "new_workspace", lambda binary, name, cwd, **kw: calls.append({"name": name, "cwd": cwd, **kw}) or "ws_1")
     monkeypatch.setattr(subprocess, "run", lambda *a, **k: subprocess.CompletedProcess(a, 0))
     result = CliRunner().invoke(
         cli, ["jira", "ls", "-i", "--window", "1"], input="y\np\n\n\n\nbig work\n"
@@ -402,4 +401,4 @@ def test_jira_ls_creates_workspace_end_to_end(tmp_path, monkeypatch):
     manifest = yaml.safe_load((tmp_path / "ACME-4" / "workspace.yml").read_text())
     assert manifest["issue_name"] == "Whole"
     assert manifest["description"] == "big work"
-    assert calls[0][:2] == ["--name", "Whole"]
+    assert calls[0]["name"] == "Whole"

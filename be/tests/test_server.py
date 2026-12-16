@@ -473,16 +473,13 @@ def test_delete_workspace(serve, tmp_path, monkeypatch):
     spaces = tmp_path / "spaces"
     (spaces / "proj" / "api").mkdir(parents=True)
     config.set_value("ws.dir", str(spaces))
-    layouts = []
-    monkeypatch.setattr(cmux, "find_cmux", lambda: "cmux")
-    monkeypatch.setattr(cmux, "delete_layout", lambda binary, name: layouts.append(name) or True)
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
     root = (spaces / "proj").resolve()
     folder = tmp_path / "home" / ".claude" / "projects" / claude_sessions.project_key(root)
     folder.mkdir(parents=True)
     (folder / "11111111-1111-1111-1111-111111111111.jsonl").write_text(f'{{"type":"user","cwd":"{root}"}}\n')
     assert c.delete("/api/workspaces/proj").json() == {"message": "deleted proj and 1 claude session"}
-    assert not (spaces / "proj").exists() and layouts == ["proj"]
+    assert not (spaces / "proj").exists()
     assert not folder.exists()
     resp = c.delete("/api/workspaces/proj")
     assert resp.status_code == 422 and "proj is not a workspace" in resp.json()["message"]
@@ -1326,12 +1323,12 @@ def test_open_url_reports_failure(serve, monkeypatch):
     assert resp.status_code == 422 and "cmux not found" in resp.json()["message"]
 
 
-def _stub_open_url(monkeypatch, workspace=("window:1", "workspace:2")):
+def _stub_open_url(monkeypatch, workspace="ws_2"):
     calls = []
     monkeypatch.setattr(cmux, "start", lambda: "cmux")
     monkeypatch.setattr(cmux, "find_workspace", lambda binary, title: workspace if title == "general" else None)
-    monkeypatch.setattr(cmux, "new_browser_pane", lambda binary, window, ws_, url: calls.append(("pane", window, ws_, url)))
-    monkeypatch.setattr(cmux, "show_workspace", lambda binary, window, ws_: calls.append(("show", window, ws_)))
+    monkeypatch.setattr(cmux, "new_browser_pane", lambda binary, ws_, url: calls.append(("pane", ws_, url)))
+    monkeypatch.setattr(cmux, "show_workspace", lambda binary, ws_: calls.append(("show", ws_)))
     return calls
 
 
@@ -1339,8 +1336,8 @@ def test_open_url_adds_a_browser_pane_to_the_general_workspace(monkeypatch):
     calls = _stub_open_url(monkeypatch)
     assert ws.open_url("https://github.com/acme/api/pull/7") == "general"
     assert calls == [
-        ("pane", "window:1", "workspace:2", "https://github.com/acme/api/pull/7"),
-        ("show", "window:1", "workspace:2"),
+        ("pane", "ws_2", "https://github.com/acme/api/pull/7"),
+        ("show", "ws_2"),
     ]
 
 

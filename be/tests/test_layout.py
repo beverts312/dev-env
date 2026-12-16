@@ -44,35 +44,6 @@ def test_workspace_root_unset_parent_is_cwd(tmp_path, monkeypatch):
     assert ws.workspace_root("proj", None) == (tmp_path / "proj").resolve()
 
 
-def test_stamp_claude_targets_named_pane():
-    layout = {
-        "children": [
-            {"pane": {"surfaces": [{"type": "terminal", "name": "claude"}]}},
-            {"pane": {"surfaces": [{"type": "terminal", "name": "repo"}]}},
-        ]
-    }
-    ws.stamp_claude(layout, "claude --model m", "/work")
-    assert layout["children"][0]["pane"]["surfaces"][0]["command"] == "claude --model m"
-    assert layout["children"][1]["pane"]["surfaces"][0].get("command") is None
-
-
-def test_stamp_claude_uses_only_pane_when_unnamed():
-    layout = {"pane": {"surfaces": [{"type": "terminal"}]}}
-    ws.stamp_claude(layout, "claude", "/work")
-    assert layout["pane"]["surfaces"][0]["command"] == "claude"
-
-
-def test_stamp_claude_requires_a_main_pane():
-    layout = {
-        "children": [
-            {"pane": {"surfaces": [{"type": "terminal", "name": "a"}]}},
-            {"pane": {"surfaces": [{"type": "terminal", "name": "b"}]}},
-        ]
-    }
-    with pytest.raises(click.ClickException, match="claude pane"):
-        ws.stamp_claude(layout, "claude", "/work")
-
-
 def test_pane_name_dedupes():
     used: set[str] = set()
     assert [ws.pane_name("a", used) for _ in range(3)] == ["a", "a-2", "a-3"]
@@ -100,12 +71,12 @@ def test_start_work_opens_plan_mode_pane(tmp_path, monkeypatch):
     opened, panes = [], []
     monkeypatch.setattr(ws, "open_root", lambda root, model=None, window=None: opened.append((root, model, window)))
     monkeypatch.setattr(cmux, "start", lambda: "cmux")
-    monkeypatch.setattr(cmux, "find_workspace", lambda binary, title: ("w1", "ws1") if title == "Fix login" else None)
+    monkeypatch.setattr(cmux, "find_workspace", lambda binary, title: "ws1" if title == "Fix login" else None)
     monkeypatch.setattr(cmux, "new_pane", lambda *args: panes.append(args))
     ws.start_work(root, "ACME-12", "opus", "w1")
     assert opened == [(root, "opus", "w1")]
     assert panes == [
-        ("cmux", "w1", "ws1", f"cd '{root}' && claude --model opus --permission-mode plan 'lets get started on ACME-12'")
+        ("cmux", "ws1", "claude --model opus --permission-mode plan 'lets get started on ACME-12'", str(root))
     ]
 
 
@@ -114,11 +85,11 @@ def test_resume_session_opens_pane_in_its_folder(tmp_path, monkeypatch):
 
     monkeypatch.setattr(ws, "open_root", lambda root, model=None, window=None: None)
     monkeypatch.setattr(cmux, "start", lambda: "cmux")
-    monkeypatch.setattr(cmux, "find_workspace", lambda binary, title: ("w1", "ws1"))
+    monkeypatch.setattr(cmux, "find_workspace", lambda binary, title: "ws1")
     panes = []
     monkeypatch.setattr(cmux, "new_pane", lambda *args: panes.append(args))
     ws.resume_session(tmp_path, tmp_path / "api", "abc", "opus")
-    assert panes == [("cmux", "w1", "ws1", f"cd {tmp_path / 'api'} && claude --model opus --resume abc")]
+    assert panes == [("cmux", "ws1", "claude --model opus --resume abc", str(tmp_path / "api"))]
 
 
 def test_start_work_needs_the_open_workspace(tmp_path, monkeypatch):
@@ -137,13 +108,14 @@ def test_cloud_issue_opens_claude_in_ws_dir(tmp_path, monkeypatch):
     config.set_value("ws.dir", str(tmp_path))
     created = []
     monkeypatch.setattr(cmux, "start", lambda: "cmux")
-    monkeypatch.setattr(cmux, "new_workspace", lambda binary, args: created.append((binary, args)))
+    monkeypatch.setattr(cmux, "new_workspace", lambda binary, name, cwd, **kw: created.append((binary, name, cwd, kw)))
     ws.cloud_issue("rotate the NAT gateway's IP", "opus", "w1")
     assert created == [
         (
             "cmux",
-            ["--name", "cloud issue", "--cwd", str(tmp_path), "--focus", "true", "--command",
-             "claude --model opus '/cloud-issue rotate the NAT gateway'\"'\"'s IP'", "--window", "w1"],
+            "cloud issue",
+            str(tmp_path),
+            {"command": "claude --model opus '/cloud-issue rotate the NAT gateway'\"'\"'s IP'"},
         )
     ]
 
@@ -153,9 +125,9 @@ def test_cloud_issue_defaults_to_home(monkeypatch):
 
     created = []
     monkeypatch.setattr(cmux, "start", lambda: "cmux")
-    monkeypatch.setattr(cmux, "new_workspace", lambda binary, args: created.append(args))
+    monkeypatch.setattr(cmux, "new_workspace", lambda binary, name, cwd, **kw: created.append((name, cwd, kw)))
     ws.cloud_issue("x", "opus", "w1")
-    assert created[0][3] == str(Path.home())
+    assert created[0][1] == str(Path.home())
 
 
 def test_mail_action_opens_claude_on_the_email(tmp_path, monkeypatch):
@@ -163,9 +135,9 @@ def test_mail_action_opens_claude_on_the_email(tmp_path, monkeypatch):
 
     created = []
     monkeypatch.setattr(cmux, "start", lambda: "cmux")
-    monkeypatch.setattr(cmux, "new_workspace", lambda binary, args: created.append(args))
+    monkeypatch.setattr(cmux, "new_workspace", lambda binary, name, cwd, **kw: created.append((name, cwd, kw)))
     email = tmp_path / "mail" / "t1.md"
     ws.mail_action(email, "Summarize this.", "mail: Budget", "opus", "w1")
-    (args,) = created
-    assert args[:2] == ["--name", "mail: Budget"]
-    assert args[7] == f"claude --model opus --add-dir {tmp_path / 'mail'} -- 'Summarize this.\n\nEmail: @{email}'"
+    ((name, _, kw),) = created
+    assert name == "mail: Budget"
+    assert kw["command"] == f"claude --model opus --add-dir {tmp_path / 'mail'} -- 'Summarize this.\n\nEmail: @{email}'"

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import os
-import re
+import shlex
 import subprocess
 import sys
 import time
@@ -21,11 +21,13 @@ def find_cmux() -> str:
     override, _ = config.resolve("cmux.bin")
     if override:
         return override
+    # a cmux on PATH can be an older build than the app's own
+    for path in (os.environ.get("CMUX_TUI_CLI"), CMUX_APP_BIN):
+        if path and os.access(path, os.X_OK):
+            return path
     found = which("cmux")
     if found:
         return found
-    if os.access(CMUX_APP_BIN, os.X_OK):
-        return CMUX_APP_BIN
     raise click.ClickException("cmux not found")
 
 
@@ -51,7 +53,7 @@ def ensure_cmux_running(cmux: str) -> None:
         # the default socket mode, cmuxOnly, refuses processes started outside cmux
         hint = (
             "; if cmux is running, its socket may refuse processes outside cmux:"
-            " check `cmux socket-status` and set automation.socketControlMode"
+            " check `cmux app identify` for its access_mode"
         )
     raise click.ClickException(f"cmux did not become ready{hint}")
 
@@ -63,16 +65,19 @@ def start() -> str:
     return cmux
 
 
-def new_workspace(cmux: str, args: list[str]) -> str:
-    """Run `cmux workspace create` with args, echo its output, and return stdout."""
-    created = subprocess.run(
-        [cmux, "workspace", "create", *args], capture_output=True, text=True
-    )
-    sys.stdout.write(created.stdout)
-    sys.stderr.write(created.stderr)
-    if created.returncode != 0:
-        raise click.exceptions.Exit(created.returncode)
-    return created.stdout
+def run_json(cmux: str, args: list[str], what: str) -> dict:
+    """Run `cmux --json args` and return its `value`; fail with `could not {what}` otherwise."""
+    result = subprocess.run([cmux, "--json", *args], capture_output=True, text=True)
+    if result.returncode != 0:
+        sys.stderr.write(result.stdout + result.stderr)
+        raise click.ClickException(f"could not {what}")
+    try:
+        value = json.loads(result.stdout)
+    except json.JSONDecodeError:
+        raise click.ClickException(f"cmux returned an unreadable answer when it tried to {what}") from None
+    if isinstance(value, dict) and "value" in value:
+        value = value["value"]
+    return value
 
 
 def inside() -> bool:
@@ -80,128 +85,156 @@ def inside() -> bool:
     return bool(os.environ.get("CMUX_WORKSPACE_ID"))
 
 
-def list_windows(cmux: str) -> list[dict]:
-    """Return the cmux windows: id, index, workspace_count and more."""
-    result = subprocess.run([cmux, "list-windows", "--json"], capture_output=True, text=True)
-    if result.returncode != 0:
-        sys.stderr.write(result.stderr)
-        raise click.ClickException("could not list cmux windows")
-    try:
-        windows = json.loads(result.stdout)
-    except json.JSONDecodeError:
-        raise click.ClickException("cmux returned unreadable windows") from None
-    if not isinstance(windows, list):
-        raise click.ClickException("cmux returned unreadable windows")
-    return windows
+def type_into(cmux: str, terminal: str, text: str) -> None:
+    """Type text and Enter into a terminal's shell, without waiting for it to finish."""
+    run_json(cmux, ["terminal", terminal, "send", "--text", text, "--wait", "none"], "type into a cmux terminal")
 
 
-def current_window(cmux: str) -> str | None:
-    """Return the id of the window the caller is in, if cmux knows it."""
-    result = subprocess.run([cmux, "current-window"], capture_output=True, text=True)
-    if result.returncode != 0:
-        return None
-    return result.stdout.strip() or None
+def surface_of(node: dict) -> dict:
+    """The first surface of a layout leaf."""
+    return node["pane"]["surfaces"][0]
 
 
-def list_workspaces(cmux: str, window: str) -> list[dict]:
-    """Return window's workspaces (ref, id, title, selected and more), or [] if unreadable."""
-    result = subprocess.run(
-        [cmux, "workspace", "list", "--window", window, "--json"],
-        capture_output=True,
-        text=True,
-        env={**os.environ, "CMUX_QUIET": "1"},
-    )
-    try:
-        workspaces = json.loads(result.stdout)["workspaces"]
-    except (json.JSONDecodeError, KeyError, TypeError):
-        return []
-    return workspaces if isinstance(workspaces, list) else []
+def first_leaf(node: dict) -> dict:
+    """The surface at the top left of a layout tree."""
+    while "children" in node:
+        node = node["children"][0]
+    return surface_of(node)
 
 
-def window_title(cmux: str, window: str) -> str:
-    """Return the title of the selected workspace in window, or ""."""
-    for workspace in list_workspaces(cmux, window):
-        if workspace.get("selected"):
-            return workspace.get("title") or ""
-    return ""
+def shell_line(surface: dict, default_cwd: str | None) -> str | None:
+    """What to type into a new terminal for surface: cd to its cwd, then its command."""
+    parts = []
+    cwd = surface.get("cwd")
+    if cwd and cwd != default_cwd:
+        parts.append(f"cd {shlex.quote(str(cwd))}")
+    if surface.get("command"):
+        parts.append(surface["command"])
+    return " && ".join(parts) or None
 
 
-def find_workspace(cmux: str, title: str) -> tuple[str, str] | None:
-    """Return (window id, workspace id) of the first open workspace titled title."""
-    for window in list_windows(cmux):
-        for workspace in list_workspaces(cmux, window["id"]):
-            if workspace.get("title") == title and workspace.get("id"):
-                return window["id"], workspace["id"]
+def fill_pane(cmux: str, created: dict, surface: dict, default_cwd: str | None) -> None:
+    """Make the new pane in `created` (a split or create result) show surface."""
+    tab = created["tab_id"]
+    if surface.get("type") == "browser":
+        run_json(
+            cmux,
+            ["tab", "create", "browser", "--url", surface["url"], "--pane", created["pane_id"], "--name", surface.get("name") or "browser"],
+            "open a browser tab",
+        )
+        # the split came with a terminal; the browser replaces it
+        run_json(cmux, ["tab", tab, "close"], "close a cmux tab")
+        return
+    if surface.get("name"):
+        run_json(cmux, ["tab", tab, "rename", surface["name"]], "rename a cmux tab")
+    line = shell_line(surface, default_cwd)
+    if line:
+        type_into(cmux, created["terminal_id"], line)
+
+
+def build_tree(cmux: str, node: dict, pane: str, default_cwd: str | None, focus: list[str]) -> None:
+    """Split `pane`, which already shows the first leaf of node, into the rest of node."""
+    if "children" not in node:
+        if surface_of(node).get("focus"):
+            focus.append(pane)
+        return
+    # horizontal puts the children side by side, vertical stacks them
+    direction = "--right" if node.get("direction") == "horizontal" else "--down"
+    panes = [pane]
+    for child in node["children"][1:]:
+        created = run_json(cmux, ["pane", panes[-1], "split", direction], "split a cmux pane")
+        fill_pane(cmux, created, first_leaf(child), default_cwd)
+        panes.append(created["pane_id"])
+    for child, child_pane in zip(node["children"], panes):
+        build_tree(cmux, child, child_pane, default_cwd, focus)
+
+
+def find_group(cmux: str, name: str) -> str | None:
+    """Return the id of the workspace group called name, if there is one."""
+    groups = run_json(cmux, ["workspace", "group", "list"], "list cmux workspace groups")
+    for group in groups:
+        if group.get("name") == name:
+            return group.get("id")
     return None
 
 
-def show_workspace(cmux: str, window: str, workspace: str) -> None:
-    """Bring window to the front with workspace selected in it."""
-    for args in (
-        ["focus-window", "--window", window],
-        ["workspace", "select", "--workspace", workspace, "--window", window],
-    ):
-        result = subprocess.run([cmux, *args], capture_output=True, text=True)
-        if result.returncode != 0:
-            sys.stderr.write(result.stderr)
-            raise click.ClickException(f"could not switch to cmux workspace {workspace}")
-    # focusing a window doesn't raise cmux over the app we were run from
+def ensure_group(cmux: str, name: str) -> str:
+    """Return the id of the workspace group called name, creating it if need be."""
+    return run_json(cmux, ["workspace", "group", "create", "--name", name, "--reuse"], f"create cmux workspace group {name}")["id"]
+
+
+def new_workspace(
+    cmux: str,
+    name: str,
+    cwd: str,
+    layout: dict | None = None,
+    command: str | None = None,
+    group: str | None = None,
+    focus: bool = True,
+) -> str:
+    """Open a workspace named name in cwd, showing layout (see build_layout) or running command.
+
+    The layout's panes are made by splitting, so a leaf's cwd and command are typed into its
+    shell. It goes in the workspace group called group, if given. Returns the workspace id.
+    """
+    args = ["workspace", "create", "--name", name, "--cwd", cwd]
+    if focus:
+        args.append("--focus")
+    created = run_json(cmux, args, f"open cmux workspace {name}")
+    workspace = created["workspace_id"]
+    if group:
+        run_json(cmux, ["workspace", "group", ensure_group(cmux, group), "add", "--workspace", workspace], f"add {name} to {group}")
+    if layout is None:
+        layout = {"pane": {"surfaces": [{"type": "terminal", "name": "claude", "command": command}]}}
+    first = first_leaf(layout)
+    if first.get("type") == "browser":
+        raise click.ClickException("a layout must start with a terminal")
+    if first.get("name"):
+        run_json(cmux, ["tab", created["tab_id"], "rename", first["name"]], "rename a cmux tab")
+    line = shell_line(first, cwd)
+    if line:
+        type_into(cmux, created["terminal_id"], line)
+    to_focus: list[str] = []
+    build_tree(cmux, layout, created["pane_id"], cwd, to_focus)
+    if to_focus and focus:
+        run_json(cmux, ["pane", to_focus[0], "focus"], "focus a cmux pane")
+    return workspace
+
+
+def find_workspace(cmux: str, title: str) -> str | None:
+    """Return the id of the first open workspace titled title."""
+    for workspace in run_json(cmux, ["workspace", "list", "--name", title], "list cmux workspaces"):
+        if workspace.get("name") == title and workspace.get("id"):
+            return workspace["id"]
+    return None
+
+
+def show_workspace(cmux: str, workspace: str) -> None:
+    """Switch to workspace and bring cmux to the front."""
+    run_json(cmux, ["workspace", workspace, "focus"], f"switch to cmux workspace {workspace}")
+    # focusing a workspace doesn't raise cmux over the app we were run from
     if not inside():
         subprocess.run(["open", "-a", "cmux"])
 
 
-def new_pane(cmux: str, window: str, workspace: str, command: str) -> None:
-    """Split a focused terminal pane running command off to the right of workspace."""
-    result = subprocess.run(
-        [
-            cmux,
-            "new-pane",
-            "--type",
-            "terminal",
-            "--direction",
-            "right",
-            "--window",
-            window,
-            "--workspace",
-            workspace,
-            "--command",
-            command,
-            "--focus",
-            "true",
-        ],
-        capture_output=True,
-        text=True,
-    )
-    if result.returncode != 0:
-        sys.stderr.write(result.stderr)
-        raise click.ClickException(f"could not open a pane in cmux workspace {workspace}")
+def new_pane(cmux: str, workspace: str, command: str, cwd: str) -> None:
+    """Split a focused terminal pane running command in cwd off to the right of workspace."""
+    panes = run_json(cmux, ["pane", "list", "--workspace", workspace], f"list the panes of {workspace}")
+    if not panes:
+        raise click.ClickException(f"cmux workspace {workspace} has no panes")
+    last = next((p for p in panes if p.get("focused")), panes[-1])
+    created = run_json(cmux, ["pane", last["id"], "split", "--right", "--focus"], f"open a pane in cmux workspace {workspace}")
+    fill_pane(cmux, created, {"type": "terminal", "cwd": cwd, "command": command}, None)
 
 
-def new_browser_pane(cmux: str, window: str, workspace: str, url: str) -> None:
+def new_browser_pane(cmux: str, workspace: str, url: str) -> None:
     """Split a focused browser pane showing url off to the right of workspace."""
-    result = subprocess.run(
-        [
-            cmux,
-            "new-pane",
-            "--type",
-            "browser",
-            "--direction",
-            "right",
-            "--url",
-            url,
-            "--window",
-            window,
-            "--workspace",
-            workspace,
-            "--focus",
-            "true",
-        ],
-        capture_output=True,
-        text=True,
-    )
-    if result.returncode != 0:
-        sys.stderr.write(result.stderr)
-        raise click.ClickException(f"could not open a browser pane in cmux workspace {workspace}")
+    panes = run_json(cmux, ["pane", "list", "--workspace", workspace], f"list the panes of {workspace}")
+    if not panes:
+        raise click.ClickException(f"cmux workspace {workspace} has no panes")
+    last = next((p for p in panes if p.get("focused")), panes[-1])
+    created = run_json(cmux, ["pane", last["id"], "split", "--right", "--focus"], f"open a browser pane in cmux workspace {workspace}")
+    fill_pane(cmux, created, {"type": "browser", "url": url, "name": "link"}, None)
 
 
 def focus_existing(cmux: str, title: str) -> bool:
@@ -209,72 +242,6 @@ def focus_existing(cmux: str, title: str) -> bool:
     found = find_workspace(cmux, title)
     if found is None:
         return False
-    show_workspace(cmux, *found)
+    show_workspace(cmux, found)
     click.echo(f"switched to open workspace {title}")
     return True
-
-
-def find_group(cmux: str, name: str) -> str | None:
-    """Return the ref of the workspace group called name, if there is one."""
-    result = subprocess.run(
-        [cmux, "workspace-group", "list", "--json"], capture_output=True, text=True
-    )
-    if result.returncode != 0:
-        sys.stderr.write(result.stderr)
-        raise click.ClickException("could not list cmux workspace groups")
-    try:
-        groups = json.loads(result.stdout)["groups"]
-    except (json.JSONDecodeError, KeyError, TypeError):
-        raise click.ClickException("cmux returned unreadable workspace groups") from None
-    for group in groups:
-        if group.get("name") == name:
-            return group.get("ref")
-    return None
-
-
-def create_group(cmux: str, name: str, workspace: str) -> None:
-    """Create a workspace group called name, anchored on workspace."""
-    result = subprocess.run(
-        [cmux, "workspace-group", "create", "--name", name, "--from", workspace],
-        capture_output=True,
-        text=True,
-    )
-    if result.returncode != 0:
-        sys.stderr.write(result.stderr)
-        raise click.ClickException(f"could not create cmux workspace group {name}")
-
-
-def get_layout(cmux: str, name: str) -> dict | None:
-    """Return the layout tree saved by `cmux layout save`, or None when none is saved as name."""
-    result = subprocess.run(
-        [cmux, "layout", "get", name], capture_output=True, text=True
-    )
-    if result.returncode != 0:
-        if "not_found" in result.stderr:
-            return None
-        sys.stderr.write(result.stderr)
-        raise click.ClickException(f"no saved layout named {name}")
-    try:
-        layout = json.loads(result.stdout)["workspace"]["layout"]
-    except (json.JSONDecodeError, KeyError, TypeError):
-        raise click.ClickException(f"cmux returned an unreadable layout for {name}") from None
-    if not isinstance(layout, dict):
-        raise click.ClickException(f"cmux returned an unreadable layout for {name}")
-    return layout
-
-
-def delete_layout(cmux: str, name: str) -> bool:
-    """Delete the layout saved as name; return whether cmux succeeded."""
-    result = subprocess.run(
-        [cmux, "layout", "delete", name], capture_output=True, text=True
-    )
-    if result.returncode != 0:
-        sys.stderr.write(result.stderr)
-    return result.returncode == 0
-
-
-def workspace_ref(output: str) -> str | None:
-    match = re.search(r"workspace:\d+", output)
-    if match is None:
-        return None
-    return match.group(0)

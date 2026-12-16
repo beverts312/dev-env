@@ -34,31 +34,15 @@ def test_help_shows_envvars():
 
 def test_ws_open_starts_claude_in_main_pane(tmp_path, monkeypatch):
     workspace = tmp_path / "proj"
-    workspace.mkdir()
-    layout = {
-        "direction": "horizontal",
-        "children": [
-            {
-                "pane": {
-                    "surfaces": [{"type": "terminal", "name": "claude", "focus": True}]
-                }
-            },
-            {
-                "pane": {
-                    "surfaces": [{"type": "terminal", "name": "repo", "cwd": "repo"}]
-                }
-            },
-        ],
-    }
+    (workspace / "repo" / ".git").mkdir(parents=True)
     calls = []
     monkeypatch.setattr(cmux, "start", lambda: "cmux")
-    monkeypatch.setattr(cmux, "get_layout", lambda binary, name: layout)
     monkeypatch.setattr(
-        cmux, "new_workspace", lambda binary, args: calls.append(args) or ""
+        cmux, "new_workspace", lambda binary, name, cwd, **kw: calls.append({"name": name, "cwd": cwd, **kw}) or "ws_1"
     )
     result = CliRunner().invoke(cli, ["ws", "open", "proj", "--dir", str(tmp_path)])
     assert result.exit_code == 0, result.output
-    payload = json.loads(calls[0][calls[0].index("--layout") + 1])
+    payload = calls[0]["layout"]
     claude = payload["children"][0]["pane"]["surfaces"][0]
     assert claude["command"] == "claude --model claude-opus-5-5"
     assert claude["cwd"] == str(workspace.resolve())
@@ -69,18 +53,16 @@ def test_pr_review_opens_pr_in_browser_pane(tmp_path, monkeypatch):
     calls = []
     monkeypatch.setattr(pr, "clone_or_reuse", lambda slug, dest: None)
     monkeypatch.setattr(cmux, "start", lambda: "cmux")
-    monkeypatch.setattr(cmux, "find_group", lambda binary, name: "workspace_group:1")
     monkeypatch.setattr(
-        cmux, "new_workspace", lambda binary, args: calls.append(args) or ""
+        cmux, "new_workspace", lambda binary, name, cwd, **kw: calls.append({"name": name, "cwd": cwd, **kw}) or "ws_1"
     )
     result = CliRunner().invoke(
         cli, ["pr", "review", "owner/repo", "42", "--parent", str(tmp_path)]
     )
     assert result.exit_code == 0, result.output
-    args = calls[0]
-    assert args[args.index("--name") + 1] == "pr-repo-42"
-    assert "--command" not in args
-    layout = json.loads(args[args.index("--layout") + 1])
+    assert calls[0]["name"] == "pr-repo-42"
+    assert "command" not in calls[0]
+    layout = calls[0]["layout"]
     claude, browser = (child["pane"]["surfaces"][0] for child in layout["children"])
     assert claude["command"] == "claude '/pr-review owner/repo 42'"
     assert claude["cwd"] == str((tmp_path / "repo").resolve())
@@ -95,15 +77,13 @@ def test_pr_review_with_cursor_agent(tmp_path, monkeypatch):
     calls = []
     monkeypatch.setattr(pr, "clone_or_reuse", lambda slug, dest: None)
     monkeypatch.setattr(cmux, "start", lambda: "cmux")
-    monkeypatch.setattr(cmux, "find_group", lambda binary, name: "workspace_group:1")
-    monkeypatch.setattr(cmux, "new_workspace", lambda binary, args: calls.append(args) or "")
+    monkeypatch.setattr(cmux, "new_workspace", lambda binary, name, cwd, **kw: calls.append({"name": name, "cwd": cwd, **kw}) or "ws_1")
     monkeypatch.setenv("BE_PR_AGENT", "cursor")
     result = CliRunner().invoke(
         cli, ["pr", "review", "owner/repo", "42", "--parent", str(tmp_path)]
     )
     assert result.exit_code == 0, result.output
-    args = calls[0]
-    layout = json.loads(args[args.index("--layout") + 1])
+    layout = calls[0]["layout"]
     agent = layout["children"][0]["pane"]["surfaces"][0]
     assert agent["name"] == "cursor"
     assert agent["command"] == "agent '/pr-review owner/repo 42'"
@@ -113,15 +93,12 @@ def _stub_pr_review(monkeypatch):
     calls = []
     monkeypatch.setattr(pr, "clone_or_reuse", lambda slug, dest: None)
     monkeypatch.setattr(cmux, "start", lambda: "cmux")
-    monkeypatch.setattr(cmux, "find_group", lambda binary, name: "workspace_group:1")
-    monkeypatch.setattr(cmux, "new_workspace", lambda binary, args: calls.append(args) or "")
+    monkeypatch.setattr(cmux, "new_workspace", lambda binary, name, cwd, **kw: calls.append({"name": name, "cwd": cwd, **kw}) or "ws_1")
     return calls
 
 
 def _review_command(calls) -> str:
-    args = calls[0]
-    layout = json.loads(args[args.index("--layout") + 1])
-    return layout["children"][0]["pane"]["surfaces"][0]["command"]
+    return calls[0]["layout"]["children"][0]["pane"]["surfaces"][0]["command"]
 
 
 def test_pr_review_passes_claude_model(tmp_path, monkeypatch):
@@ -176,57 +153,20 @@ def test_pr_review_model_from_config_and_env(tmp_path, monkeypatch, isolated_con
     assert _review_command(calls) == "claude --model from-env '/pr-review owner/repo 42'"
 
 
-def test_pr_review_joins_existing_prs_group(tmp_path, monkeypatch):
-    calls = []
-    monkeypatch.setattr(pr, "clone_or_reuse", lambda slug, dest: None)
-    monkeypatch.setattr(cmux, "start", lambda: "cmux")
-    monkeypatch.setattr(
-        cmux,
-        "find_group",
-        lambda binary, name: "workspace_group:7" if name == "prs" else None,
-    )
-    monkeypatch.setattr(
-        cmux,
-        "new_workspace",
-        lambda binary, args: calls.append(args) or "OK workspace:3",
-    )
-    monkeypatch.setattr(
-        cmux,
-        "create_group",
-        lambda *a: (_ for _ in ()).throw(AssertionError("should not create")),
-    )
+def test_pr_review_opens_in_the_prs_group(tmp_path, monkeypatch):
+    calls = _stub_pr_review(monkeypatch)
     result = CliRunner().invoke(
         cli, ["pr", "review", "owner/repo", "42", "--parent", str(tmp_path)]
     )
     assert result.exit_code == 0, result.output
-    assert calls[0][calls[0].index("--group") + 1] == "workspace_group:7"
-
-
-def test_pr_review_creates_prs_group_anchored_on_workspace(tmp_path, monkeypatch):
-    calls, created = [], []
-    monkeypatch.setattr(pr, "clone_or_reuse", lambda slug, dest: None)
-    monkeypatch.setattr(cmux, "start", lambda: "cmux")
-    monkeypatch.setattr(cmux, "find_group", lambda binary, name: None)
-    monkeypatch.setattr(
-        cmux,
-        "new_workspace",
-        lambda binary, args: calls.append(args) or "OK workspace:3",
-    )
-    monkeypatch.setattr(cmux, "create_group", lambda *a: created.append(a))
-    result = CliRunner().invoke(
-        cli, ["pr", "review", "owner/repo", "42", "--parent", str(tmp_path)]
-    )
-    assert result.exit_code == 0, result.output
-    assert "--group" not in calls[0]
-    assert created == [("cmux", "prs", "workspace:3")]
+    assert calls[0]["group"] == "prs"
 
 
 def test_ws_create_writes_manifest(tmp_path, monkeypatch):
     extra = tmp_path / "notes"
     extra.mkdir()
     monkeypatch.setattr(cmux, "start", lambda: "cmux")
-    monkeypatch.setattr(cmux, "new_workspace", lambda binary, args: "OK workspace:1")
-    monkeypatch.setattr(cmux, "workspace_ref", lambda output: "workspace:1")
+    monkeypatch.setattr(cmux, "new_workspace", lambda binary, name, cwd, **kw: "ws_1")
     monkeypatch.setattr(
         subprocess, "run", lambda *a, **k: subprocess.CompletedProcess(a, 0)
     )
@@ -259,9 +199,8 @@ def ws_create_jira(tmp_path, monkeypatch, summary):
     calls = []
     monkeypatch.setattr(cmux, "start", lambda: "cmux")
     monkeypatch.setattr(
-        cmux, "new_workspace", lambda binary, args: calls.append(args) or ""
+        cmux, "new_workspace", lambda binary, name, cwd, **kw: calls.append({"name": name, "cwd": cwd, **kw}) or "ws_1"
     )
-    monkeypatch.setattr(cmux, "workspace_ref", lambda output: "workspace:1")
     monkeypatch.setattr(
         subprocess, "run", lambda *a, **k: subprocess.CompletedProcess(a, 0)
     )
@@ -271,7 +210,7 @@ def ws_create_jira(tmp_path, monkeypatch, summary):
     )
     assert result.exit_code == 0, result.output
     manifest = yaml.safe_load((tmp_path / "acme-12-login" / "workspace.yml").read_text())
-    return result, calls[0][calls[0].index("--name") + 1], manifest
+    return result, calls[0]["name"], manifest
 
 
 def test_ws_create_names_workspace_after_jira_issue(tmp_path, monkeypatch):
@@ -300,9 +239,8 @@ def test_ws_create_interactive_prompts(tmp_path, monkeypatch):
     monkeypatch.setattr(cmux, "start", lambda: "cmux")
     calls = []
     monkeypatch.setattr(
-        cmux, "new_workspace", lambda binary, args: calls.append(args) or ""
+        cmux, "new_workspace", lambda binary, name, cwd, **kw: calls.append({"name": name, "cwd": cwd, **kw}) or "ws_1"
     )
-    monkeypatch.setattr(cmux, "workspace_ref", lambda output: "workspace:1")
     monkeypatch.setattr(
         subprocess, "run", lambda *a, **k: subprocess.CompletedProcess(a, 0)
     )
@@ -311,7 +249,7 @@ def test_ws_create_interactive_prompts(tmp_path, monkeypatch):
     )
     assert result.exit_code == 0, result.output
     assert "Workspace name" in result.output
-    assert calls[0][calls[0].index("--name") + 1] == "proj"
+    assert calls[0]["name"] == "proj"
     assert (
         yaml.safe_load((tmp_path / "proj" / "workspace.yml").read_text())["description"]
         == "my work"
@@ -320,8 +258,7 @@ def test_ws_create_interactive_prompts(tmp_path, monkeypatch):
 
 def test_ws_create_interactive_defaults_to_given_values(tmp_path, monkeypatch):
     monkeypatch.setattr(cmux, "start", lambda: "cmux")
-    monkeypatch.setattr(cmux, "new_workspace", lambda binary, args: "")
-    monkeypatch.setattr(cmux, "workspace_ref", lambda output: "workspace:1")
+    monkeypatch.setattr(cmux, "new_workspace", lambda binary, name, cwd, **kw: "ws_1")
     monkeypatch.setattr(
         subprocess, "run", lambda *a, **k: subprocess.CompletedProcess(a, 0)
     )
@@ -341,8 +278,7 @@ def test_ws_create_setting_prompts_only_without_work_dir(tmp_path, monkeypatch):
     monkeypatch.setenv("BE_INTERACTIVE", "true")
     monkeypatch.setattr(config, "in_terminal", lambda: True)
     monkeypatch.setattr(cmux, "start", lambda: "cmux")
-    monkeypatch.setattr(cmux, "new_workspace", lambda binary, args: "")
-    monkeypatch.setattr(cmux, "workspace_ref", lambda output: "workspace:1")
+    monkeypatch.setattr(cmux, "new_workspace", lambda binary, name, cwd, **kw: "ws_1")
     monkeypatch.setattr(
         subprocess, "run", lambda *a, **k: subprocess.CompletedProcess(a, 0)
     )
@@ -511,14 +447,9 @@ def test_workspace_labels(tmp_path):
 def stub_create(monkeypatch):
     calls = []
     monkeypatch.setattr(cmux, "start", lambda: "cmux")
-    monkeypatch.setattr(cmux, "new_workspace", lambda binary, args: calls.append(args) or "")
-    monkeypatch.setattr(cmux, "workspace_ref", lambda output: "workspace:1")
+    monkeypatch.setattr(cmux, "new_workspace", lambda binary, name, cwd, **kw: calls.append({"name": name, "cwd": cwd, **kw}) or "ws_1")
     monkeypatch.setattr(subprocess, "run", lambda *a, **k: subprocess.CompletedProcess(a, 0))
     return calls
-
-
-def window_arg(args):
-    return args[args.index("--window") + 1] if "--window" in args else None
 
 
 @pytest.fixture(autouse=True)
@@ -527,101 +458,17 @@ def inside_cmux(monkeypatch):
     monkeypatch.setenv("CMUX_WORKSPACE_ID", "test")
 
 
-def test_ws_window_unset_outside_cmux_picks(monkeypatch):
-    monkeypatch.delenv("CMUX_WORKSPACE_ID")
-    windows = [{"id": "W0", "index": 0, "workspace_count": 2}, {"id": "W1", "index": 1, "workspace_count": 1}]
-    monkeypatch.setattr(cmux, "list_windows", lambda binary: windows)
-    monkeypatch.setattr(cmux, "current_window", lambda binary: pytest.fail("not inside cmux"))
-    monkeypatch.setattr(cmux, "window_title", lambda binary, window: "t")
-    seen = []
-    monkeypatch.setattr(ws, "choose", lambda names, index=0, hint="": seen.append(names) or ("open", 1))
-    assert ws.target_window("cmux", None) == "W1"
-    assert seen == [["0: t (2 workspaces)", "1: t (1 workspaces)"]]
-    assert ws.target_window("cmux", "2") == "2"
-
-
-def test_ws_window_unset_inside_cmux_uses_callers_window(monkeypatch):
-    monkeypatch.setattr(cmux, "list_windows", lambda binary: pytest.fail("listed windows"))
-    assert ws.target_window("cmux", None) is None
-
-
-def test_ws_create_window_passthrough(tmp_path, monkeypatch):
-    calls = stub_create(monkeypatch)
-    CliRunner().invoke(cli, ["ws", "create", "a", "--dir", str(tmp_path), "--window", "1"])
-    CliRunner().invoke(cli, ["ws", "create", "b", "--dir", str(tmp_path)])
-    assert [window_arg(args) for args in calls] == ["1", None]
-
-
-def test_ws_create_window_pick(tmp_path, monkeypatch):
-    calls = stub_create(monkeypatch)
-    CliRunner().invoke(cli, ["config", "set", "cmux.window", "pick"])
-    windows = [{"id": "W0", "index": 0, "workspace_count": 3}, {"id": "W1", "index": 1, "workspace_count": 1}]
-    monkeypatch.setattr(cmux, "list_windows", lambda binary: windows)
-    monkeypatch.setattr(cmux, "current_window", lambda binary: "W0")
-    monkeypatch.setattr(cmux, "window_title", lambda binary, window: f"title {window}")
-    seen = []
-
-    def choose(names, index=0, hint=ws.LIST_HINT):
-        seen.append((names, hint))
-        return [("get", 0), ("open", 1)][len(seen) - 1]
-
-    monkeypatch.setattr(ws, "choose", choose)
-    result = CliRunner().invoke(cli, ["ws", "create", "a", "--dir", str(tmp_path)])
-    assert result.exit_code == 0, result.output
-    assert window_arg(calls[0]) == "W1"
-    assert seen[0] == (
-        ["0: title W0 (3 workspaces) - this window", "1: title W1 (1 workspaces)"],
-        ws.WINDOW_HINT,
-    )
-    assert len(seen) == 2
-
-
-def test_ws_window_pick_with_one_window_skips_prompt(tmp_path, monkeypatch):
-    calls = stub_create(monkeypatch)
-    monkeypatch.setattr(cmux, "list_windows", lambda binary: [{"id": "W0", "index": 0}])
-    monkeypatch.setattr(ws, "choose", lambda *a, **k: pytest.fail("prompted"))
-    result = CliRunner().invoke(cli, ["ws", "create", "a", "--dir", str(tmp_path), "--window", "pick"])
-    assert result.exit_code == 0, result.output
-    assert window_arg(calls[0]) is None
-
-
-def test_ws_window_pick_quit_aborts(monkeypatch):
-    monkeypatch.setattr(cmux, "list_windows", lambda binary: [{"id": "W0"}, {"id": "W1"}])
-    monkeypatch.setattr(cmux, "current_window", lambda binary: None)
-    monkeypatch.setattr(cmux, "window_title", lambda binary, window: "")
-    monkeypatch.setattr(ws, "choose", lambda *a, **k: None)
-    with pytest.raises(click.Abort):
-        ws.target_window("cmux", "pick")
-
-
-def test_ws_open_passes_window(tmp_path, monkeypatch):
-    (tmp_path / "proj").mkdir()
-    calls = []
-    monkeypatch.setattr(cmux, "start", lambda: "cmux")
-    monkeypatch.setattr(cmux, "get_layout", lambda binary, name: {"type": "terminal", "name": "claude"})
-    monkeypatch.setattr(cmux, "new_workspace", lambda binary, args: calls.append(args) or "")
-    result = CliRunner().invoke(cli, ["ws", "open", "proj", "--dir", str(tmp_path), "--window", "2"])
-    assert result.exit_code == 0, result.output
-    assert window_arg(calls[0]) == "2"
-
-
 def test_ws_list_interactive_deletes_then_keeps_listing(tmp_path, monkeypatch):
     for name in ("alpha", "beta", "gamma"):
         (tmp_path / name).mkdir()
     choose, shown = scripted_choose([("delete", 2), ("delete", 1)])
     monkeypatch.setattr(ws, "choose", choose)
-    deleted = []
-    monkeypatch.setattr(cmux, "find_cmux", lambda: "cmux")
-    monkeypatch.setattr(
-        cmux, "delete_layout", lambda binary, name: deleted.append(name) or True
-    )
     result = CliRunner().invoke(
         cli, ["ws", "ls", "-i", "--dir", str(tmp_path)], input="y\nn\n"
     )
     assert result.exit_code == 0, result.output
     assert not (tmp_path / "gamma").exists()
     assert (tmp_path / "beta").is_dir()
-    assert deleted == ["gamma"]
     assert shown == [
         (["alpha", "beta", "gamma"], 0),
         (["alpha", "beta"], 1),
@@ -633,8 +480,6 @@ def test_ws_list_interactive_delete_last_workspace(tmp_path, monkeypatch):
     (tmp_path / "alpha").mkdir()
     choose, _ = scripted_choose([("delete", 0)])
     monkeypatch.setattr(ws, "choose", choose)
-    monkeypatch.setattr(cmux, "find_cmux", lambda: "cmux")
-    monkeypatch.setattr(cmux, "delete_layout", lambda binary, name: True)
     result = CliRunner().invoke(
         cli, ["ws", "ls", "-i", "--dir", str(tmp_path)], input="y\n"
     )
@@ -760,29 +605,19 @@ def make_workspace(tmp_path):
     return workspace
 
 
-def test_ws_delete_removes_directory_and_layout(tmp_path, monkeypatch):
+def test_ws_delete_removes_directory(tmp_path, monkeypatch):
     workspace = make_workspace(tmp_path)
     deleted = []
-    monkeypatch.setattr(cmux, "find_cmux", lambda: "cmux")
-    monkeypatch.setattr(
-        cmux, "delete_layout", lambda binary, name: deleted.append(name) or True
-    )
     result = CliRunner().invoke(
         cli, ["ws", "delete", "proj", "--dir", str(tmp_path)], input="y\n"
     )
     assert result.exit_code == 0, result.output
     assert not workspace.exists()
     assert tmp_path.is_dir()
-    assert deleted == ["proj"]
 
 
 def test_ws_delete_declined_keeps_everything(tmp_path, monkeypatch):
     workspace = make_workspace(tmp_path)
-    monkeypatch.setattr(
-        cmux,
-        "delete_layout",
-        lambda *a: (_ for _ in ()).throw(AssertionError("should not delete")),
-    )
     result = CliRunner().invoke(
         cli, ["ws", "rm", "proj", "--dir", str(tmp_path)], input="n\n"
     )
@@ -798,32 +633,6 @@ def test_ws_delete_dry_run(tmp_path):
     assert result.exit_code == 0, result.output
     assert str(workspace.resolve()) in result.output
     assert workspace.is_dir()
-
-
-def test_ws_delete_keep_layout(tmp_path, monkeypatch):
-    workspace = make_workspace(tmp_path)
-    monkeypatch.setattr(
-        cmux,
-        "find_cmux",
-        lambda: (_ for _ in ()).throw(AssertionError("should not run cmux")),
-    )
-    result = CliRunner().invoke(
-        cli, ["ws", "delete", "proj", "--dir", str(tmp_path), "--keep-layout", "-y"]
-    )
-    assert result.exit_code == 0, result.output
-    assert not workspace.exists()
-
-
-def test_ws_delete_layout_failure_still_deletes_directory(tmp_path, monkeypatch):
-    workspace = make_workspace(tmp_path)
-    monkeypatch.setattr(cmux, "find_cmux", lambda: "cmux")
-    monkeypatch.setattr(cmux, "delete_layout", lambda binary, name: False)
-    result = CliRunner().invoke(
-        cli, ["ws", "delete", "proj", "--dir", str(tmp_path), "-y"]
-    )
-    assert result.exit_code == 0, result.output
-    assert not workspace.exists()
-    assert "could not delete cmux layout proj" in result.output
 
 
 def test_ws_delete_refuses_parent_and_home(tmp_path, monkeypatch):
@@ -861,7 +670,6 @@ def test_ws_open_switches_to_open_workspace(tmp_path, monkeypatch):
     def fail(*args):
         raise AssertionError("should not open a new workspace")
 
-    monkeypatch.setattr(cmux, "get_layout", fail)
     monkeypatch.setattr(cmux, "new_workspace", fail)
     result = CliRunner().invoke(cli, ["ws", "open", "proj", "--dir", str(tmp_path)])
     assert result.exit_code == 0, result.output
@@ -890,13 +698,11 @@ def test_pr_comments_review_runs_its_own_skill(tmp_path, monkeypatch):
     monkeypatch.setattr(pr, "clone_or_reuse", lambda slug, dest: None)
     monkeypatch.setattr(cmux, "start", lambda: "cmux")
     monkeypatch.setattr(cmux, "focus_existing", lambda binary, title: False)
-    monkeypatch.setattr(cmux, "find_group", lambda binary, name: "workspace_group:1")
     calls = []
-    monkeypatch.setattr(cmux, "new_workspace", lambda binary, args: calls.append(args) or "")
+    monkeypatch.setattr(cmux, "new_workspace", lambda binary, name, cwd, **kw: calls.append({"name": name, "cwd": cwd, **kw}) or "ws_1")
     pr.open_review("acme/api", 7, str(tmp_path), skill="pr-comments-review")
-    args = calls[0]
-    assert args[args.index("--name") + 1] == "prc-api-7"
-    command = json.loads(args[args.index("--layout") + 1])["children"][0]["pane"]["surfaces"][0]["command"]
+    assert calls[0]["name"] == "prc-api-7"
+    command = calls[0]["layout"]["children"][0]["pane"]["surfaces"][0]["command"]
     assert "/pr-comments-review acme/api 7" in command
 
 
@@ -930,10 +736,6 @@ def test_ws_edit_clones_added_and_removes_dropped(tmp_path, monkeypatch):
     extra.mkdir()
     cloned = []
     monkeypatch.setattr(ws, "clone", lambda slug, dest: cloned.append((slug, dest)) or (1 if "broken" in slug else 0))
-    monkeypatch.setattr(cmux, "find_cmux", lambda: "cmux")
-    monkeypatch.setattr(cmux, "get_layout", lambda binary, name: {})
-    dropped = []
-    monkeypatch.setattr(cmux, "delete_layout", lambda binary, name: dropped.append(name) or True)
 
     done = ws.edit_workspace(root, "keep, web, other/lib, broken", str(extra), "new", "acme")
 
@@ -949,18 +751,16 @@ def test_ws_edit_clones_added_and_removes_dropped(tmp_path, monkeypatch):
         "name": "proj", "description": "new", "issue_name": "Fix login", "issues": ["ACME-1"],
         "extra_dirs": [str(extra.resolve())],
     }
-    assert dropped == ["proj"]
 
 
-def test_ws_edit_keeps_layout_when_panes_stay(tmp_path, monkeypatch):
+def test_ws_edit_description_only_touches_nothing_else(tmp_path, monkeypatch):
     root = tmp_path / "proj"
     (root / "api" / ".git").mkdir(parents=True)
 
     def fail(*args):
-        raise AssertionError("should not touch checkouts or the layout")
+        raise AssertionError("should not touch checkouts")
 
     monkeypatch.setattr(ws, "clone", fail)
-    monkeypatch.setattr(cmux, "find_cmux", fail)
     done = ws.edit_workspace(root, "api", "", "just the description", None)
     assert done == {"cloned": [], "removed": [], "failed": []}
     assert ws.read_manifest(root)["description"] == "just the description"
@@ -975,18 +775,14 @@ def test_ws_edit_needs_org_before_changing_anything(tmp_path, monkeypatch):
     assert (root / "api").is_dir() and not (root / "workspace.yml").exists()
 
 
-def test_ws_open_rebuilds_dropped_layout(tmp_path, monkeypatch):
+
+
+def test_ws_open_builds_the_layout_from_the_checkouts(tmp_path, monkeypatch):
     root = tmp_path / "proj"
     (root / "api" / ".git").mkdir(parents=True)
     calls = []
     monkeypatch.setattr(cmux, "start", lambda: "cmux")
-    monkeypatch.setattr(cmux, "get_layout", lambda binary, name: None)
-    monkeypatch.setattr(cmux, "new_workspace", lambda binary, args: calls.append(args) or "OK workspace:3")
-    saved = []
-    monkeypatch.setattr(subprocess, "run", lambda cmd, **k: saved.append(cmd) or subprocess.CompletedProcess(cmd, 0))
+    monkeypatch.setattr(cmux, "new_workspace", lambda binary, name, cwd, **kw: calls.append({"name": name, "cwd": cwd, **kw}) or "ws_1")
     result = CliRunner().invoke(cli, ["ws", "open", "proj", "--dir", str(tmp_path)])
     assert result.exit_code == 0, result.output
-    layout = json.loads(calls[0][calls[0].index("--layout") + 1])
-    names = [s["name"] for s in ws.terminal_surfaces(layout)]
-    assert names == ["claude", "api"]
-    assert saved == [["cmux", "layout", "save", "proj", "--workspace", "workspace:3", "--overwrite"]]
+    assert [s["name"] for s in ws.terminal_surfaces(calls[0]["layout"])] == ["claude", "api"]

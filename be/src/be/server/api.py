@@ -454,8 +454,8 @@ def create_workspace(body: NewWorkspace, request: Request) -> dict:
             log.warning("creating workspace %s failed: %s", name, e.format_message())
             raise ActionFailed(f"{name}: {e.format_message()}") from e
         except click.exceptions.Exit as e:
-            log.warning("creating workspace %s failed: cmux could not save its layout", name)
-            raise ActionFailed(f"{name}: created, but cmux could not save its layout") from e
+            log.warning("creating workspace %s failed: cmux could not open it", name)
+            raise ActionFailed(f"{name}: created, but cmux could not open it") from e
     log.info("created workspace %s", name)
     return {"message": f"created {name}"}
 
@@ -508,7 +508,7 @@ def start_work(name: str, body: Link, request: Request) -> dict:
 
 @router.delete("/workspaces/{name}")
 def delete_workspace(name: str, request: Request) -> dict:
-    """Delete a workspace in ws.dir, as `ws delete` does: its directory and its saved cmux layout;
+    """Delete a workspace in ws.dir, as `ws delete` does: its directory;
     then the claude sessions run in it."""
     valid_name(name)
     with state(request).lock:

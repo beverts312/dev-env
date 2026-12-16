@@ -167,36 +167,10 @@ def open_review(
 
     prompt = f"/{skill} {slug} {number}"
     agent = agent.lower()
-    group = cmux.find_group(binary, PR_GROUP)
-    args = [
-        "--name",
-        name,
-        "--cwd",
-        str(dest),
-        "--focus",
-        "true",
-        "--layout",
-        json.dumps(
-            review_layout(
-                dest,
-                prompt,
-                pr_url(slug, number),
-                agent,
-                review_model(agent, claude_model, cursor_model),
-            )
-        ),
-    ]
-    if group:
-        args += ["--group", group]
-    output = cmux.new_workspace(binary, args)
-    if group:
-        return
-    # no group yet: anchor a new one on this workspace instead of an empty generated one
-    ref = cmux.workspace_ref(output)
-    if ref is None:
-        click.echo(f"warning: could not find the new workspace; not adding it to {PR_GROUP}", err=True)
-        return
-    cmux.create_group(binary, PR_GROUP, ref)
+    layout = review_layout(
+        dest, prompt, pr_url(slug, number), agent, review_model(agent, claude_model, cursor_model)
+    )
+    cmux.new_workspace(binary, name, str(dest), layout=layout, group=PR_GROUP)
 
 
 pr.add_command(review, name="r")
