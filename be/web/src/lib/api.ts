@@ -57,6 +57,10 @@ export type Workspace = {
   issues?: string[]
 }
 
+// What the coding agents in an open cmux workspace are doing: needs-you is an agent that finished
+// or waits on a dialog, with cmux's reason
+export type AgentState = { state: 'needs-you' | 'working' | 'idle'; reason: string | null }
+
 // A Claude Code session run in a workspace, or a folder under it (subdir)
 export type ClaudeSession = {
   id: string
@@ -325,6 +329,7 @@ export const api = {
   starred: (prs: string[]) => request<StarredData>('POST', '/prs/starred', { prs }),
   hidden: (table: PrViewId) => request<{ prs: string[] }>('GET', `/prs/hidden/${table}`),
   setHidden: (table: PrViewId, prs: string[]) => request<{ prs: string[] }>('PUT', `/prs/hidden/${table}`, { prs }),
+  agents: () => request<{ agents: Record<string, AgentState> }>('GET', '/workspaces/agents'),
   openWorkspace: (name: string) => request<Done>('POST', `/workspaces/${segment(name)}/open`),
   openUrl: (url: string) => request<Done>('POST', '/open-url', { url }),
   openNotes: () => request<Done>('POST', '/notes/vscode'),

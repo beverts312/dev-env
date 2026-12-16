@@ -17,7 +17,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
-from be import claude_sessions, claude_usage, config, cursor_usage, gcal, github, gmail, hidden, jira, people, skill_pages, todo
+from be import claude_sessions, claude_usage, cmux, config, cursor_usage, gcal, github, gmail, hidden, jira, people, skill_pages, todo
 from be.commands import pr, ws
 from be.server import views
 from be.server.views import MINE_BUTTONS, SettingError
@@ -302,6 +302,22 @@ def mine_action(action: str, body: PrRef, request: Request) -> dict:
     if not ok:
         raise ActionFailed(message)
     return {"message": message}
+
+
+@router.get("/workspaces/agents")
+def workspace_agents() -> dict:
+    """What the coding agents in each open cmux workspace are doing, by workspace name.
+
+    It never starts cmux: with cmux closed or unreachable the answer is empty.
+    """
+    try:
+        binary = cmux.find_cmux()
+        if not cmux.cmux_ready(binary):
+            return {"agents": {}}
+        return {"agents": cmux.agent_states(binary)}
+    except click.ClickException as e:
+        log.warning("reading cmux agents failed: %s", e.format_message())
+        return {"agents": {}}
 
 
 @router.post("/workspaces/{name}/open")

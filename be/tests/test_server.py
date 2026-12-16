@@ -1368,3 +1368,21 @@ def test_open_url_refuses_other_schemes(monkeypatch):
     with pytest.raises(click.ClickException):
         ws.open_url("file:///etc/passwd")
     assert calls == []
+
+
+def test_workspace_agents_reads_cmux_without_starting_it(serve, monkeypatch):
+    c, _, _, _ = serve
+    monkeypatch.setattr(cmux, "find_cmux", lambda: "cmux")
+    monkeypatch.setattr(cmux, "cmux_ready", lambda binary: False)
+    monkeypatch.setattr(cmux, "agent_states", lambda binary: pytest.fail("cmux is not running"))
+    assert c.get("/api/workspaces/agents").json() == {"agents": {}}
+    states = {"proj": {"state": "working", "reason": None}}
+    monkeypatch.setattr(cmux, "cmux_ready", lambda binary: True)
+    monkeypatch.setattr(cmux, "agent_states", lambda binary: states)
+    assert c.get("/api/workspaces/agents").json() == {"agents": states}
+
+    def fail(binary):
+        raise click.ClickException("could not list cmux agents")
+
+    monkeypatch.setattr(cmux, "agent_states", fail)
+    assert c.get("/api/workspaces/agents").json() == {"agents": {}}

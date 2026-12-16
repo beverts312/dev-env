@@ -47,6 +47,30 @@ describe('WorkspaceTable', () => {
     )
   })
 
+  it('shows what the agents in an open workspace are doing', async () => {
+    mockApi({
+      'GET /tables/workspaces': {
+        ...DATA,
+        rows: [
+          ...DATA.rows,
+          { dir: 'fix', name: 'fix', issue_name: 'Fix login', description: '', repos: [], extra_dirs: [] },
+          { dir: 'closed', name: 'closed', description: '', repos: [], extra_dirs: [] },
+        ],
+      },
+      'GET /workspaces/agents': {
+        agents: {
+          proj: { state: 'working', reason: null },
+          'Fix login': { state: 'needs-you', reason: 'Claude finished' },
+        },
+      },
+    })
+    renderApp(<WorkspaceTable />)
+    expect(await screen.findByText('working')).toBeInTheDocument()
+    // the cmux workspace is named after the issue when there is one
+    expect(screen.getByText('needs you').closest('span[title]')).toHaveAttribute('title', 'Claude finished')
+    expect(screen.queryByText('idle')).not.toBeInTheDocument()
+  })
+
   it('opens the sessions dialog', async () => {
     mockApi({ 'GET /tables/workspaces': DATA, 'GET /workspaces/proj/sessions': { sessions: [] } })
     renderApp(<WorkspaceTable />)

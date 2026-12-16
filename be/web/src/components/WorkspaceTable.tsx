@@ -8,13 +8,28 @@ import { SectionState, TableSection } from '@/components/TableSection'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
-import { useAction, useTable } from '@/hooks/queries'
-import { api, type Workspace } from '@/lib/api'
+import { useAction, useAgents, useTable } from '@/hooks/queries'
+import { api, type AgentState, type Workspace } from '@/lib/api'
+
+const AGENT_DOT = { 'needs-you': 'bg-amber-500', working: 'bg-emerald-500 animate-pulse', idle: 'bg-muted-foreground/40' }
+const AGENT_LABEL = { 'needs-you': 'needs you', working: 'working', idle: 'idle' }
+
+// What the agents in the workspace's open cmux workspace are doing; nothing when it isn't open
+function AgentCell({ agent }: { agent?: AgentState }) {
+  if (!agent) return null
+  return (
+    <span className="flex items-center gap-1.5 text-xs text-muted-foreground" title={agent.reason ?? undefined}>
+      <span className={`size-2 rounded-full ${AGENT_DOT[agent.state]}`} />
+      {AGENT_LABEL[agent.state]}
+    </span>
+  )
+}
 
 // The workspaces in ws.dir; clicking one opens it, as `ws open` does; sessions lists its claude sessions;
 // edit changes its repos, extra dirs, and description
 export function WorkspaceTable() {
   const data = useTable('workspaces')
+  const agents = useAgents()
   const open = useAction(api.openWorkspace)
   const vscode = useAction(api.openVscode)
   const remove = useAction(api.deleteWorkspace, ['workspaces', 'jira'])
@@ -40,6 +55,7 @@ export function WorkspaceTable() {
           <TableHeader>
             <TableRow>
               <TableHead>name</TableHead>
+              <TableHead>agent</TableHead>
               <TableHead>issue</TableHead>
               <TableHead>description</TableHead>
               <TableHead>repos</TableHead>
@@ -58,6 +74,9 @@ export function WorkspaceTable() {
                 }}
               >
                 <TableCell className="font-medium">{w.dir}</TableCell>
+                <TableCell>
+                  <AgentCell agent={agents[w.issue_name || w.dir]} />
+                </TableCell>
                 <TableCell className="max-w-56 truncate text-muted-foreground">
                   {w.issues?.length ? <span className="mr-1 font-mono text-xs">{w.issues.join(', ')}</span> : null}
                   {w.issue_name}

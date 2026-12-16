@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient, type QueryKey } from '@tanstack/react-query'
 import { toast } from 'sonner'
 
-import { api, prName, type Done, type FolderRoot, type Pr, type PrViewId, type TableId } from '@/lib/api'
+import { api, prName, type AgentState, type Done, type FolderRoot, type Pr, type PrViewId, type TableId } from '@/lib/api'
 import { toggleHidden } from '@/lib/filters'
 import { readPersistent, usePersistent, writePersistent } from '@/lib/store'
 
@@ -24,6 +24,13 @@ export function useTable<T extends TableId>(table: T) {
     refreshing: refresh.isPending,
     refreshingPart: refresh.isPending ? (refresh.variables ?? null) : null,
   }
+}
+
+// What the agents in each open cmux workspace are doing, by workspace name, reread every few
+// seconds while the page is showing
+export function useAgents(): Record<string, AgentState> {
+  const query = useQuery({ queryKey: ['agents'], queryFn: api.agents, refetchInterval: 5000 })
+  return query.data?.agents ?? {}
 }
 
 export function useMeta() {

@@ -165,3 +165,22 @@ def test_find_cmux_prefers_the_session_binary(monkeypatch, tmp_path):
     binary.chmod(0o755)
     monkeypatch.setenv("CMUX_TUI_CLI", str(binary))
     assert cmux.find_cmux() == str(binary)
+
+
+def test_agent_states_reports_the_state_that_most_needs_you(monkeypatch):
+    answers = {
+        ("terminal", "list", "--agents"): [
+            {"workspace": "proj", "status": "idle"},
+            {"workspace": "proj", "status": "working"},
+            {"workspace": "quiet", "status": "idle"},
+            {"workspace": "done", "status": "working"},
+            {"workspace": None, "status": "working"},
+        ],
+        ("attention", "list"): {"queue": [{"workspace": "done", "reason": "Claude finished"}]},
+    }
+    monkeypatch.setattr(cmux, "run_json", lambda binary, args, what: answers[tuple(args)])
+    assert cmux.agent_states("cmux") == {
+        "proj": {"state": "working", "reason": None},
+        "quiet": {"state": "idle", "reason": None},
+        "done": {"state": "needs-you", "reason": "Claude finished"},
+    }

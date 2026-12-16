@@ -237,6 +237,29 @@ def new_browser_pane(cmux: str, workspace: str, url: str) -> None:
     fill_pane(cmux, created, {"type": "browser", "url": url, "name": "link"}, None)
 
 
+def agent_states(cmux: str) -> dict[str, dict]:
+    """What the coding agents in each open workspace are doing, by workspace name.
+
+    state is needs-you when cmux has queued an attention item for the workspace (an agent
+    finished, or waits on a dialog), else working when an agent is, else idle. reason says why
+    it needs you, when cmux does.
+    """
+    agents = run_json(cmux, ["terminal", "list", "--agents"], "list cmux agents")
+    queue = run_json(cmux, ["attention", "list"], "list cmux attention items").get("queue", [])
+    states: dict[str, dict] = {}
+    for agent in agents:
+        name = agent.get("workspace")
+        if not name:
+            continue
+        working = agent.get("status") == "working" or states.get(name, {}).get("state") == "working"
+        states[name] = {"state": "working" if working else "idle", "reason": None}
+    for item in queue:
+        name = item.get("workspace")
+        if name:
+            states[name] = {"state": "needs-you", "reason": item.get("reason")}
+    return states
+
+
 def focus_existing(cmux: str, title: str) -> bool:
     """Switch to the open workspace titled title; False if there is none."""
     found = find_workspace(cmux, title)
