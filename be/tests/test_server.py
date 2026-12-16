@@ -1030,6 +1030,21 @@ def test_starred(serve, monkeypatch):
         assert c.post("/api/prs/starred", json={"prs": bad}).status_code == 400
 
 
+def test_hidden_prs_persist_on_disk(serve, isolated_config):
+    c, _, _, _ = serve
+    assert c.get("/api/prs/hidden/review").json() == {"prs": []}
+    resp = c.put("/api/prs/hidden/review", json={"prs": ["acme/api#7", "acme/api#7", "acme/web-app#1234"]})
+    assert resp.json() == {"prs": ["acme/api#7", "acme/web-app#1234"]}
+    assert json.loads((isolated_config.parent / "hidden.json").read_text()) == {"review": ["acme/api#7", "acme/web-app#1234"]}
+    assert c.get("/api/prs/hidden/review").json() == resp.json()
+    # each table keeps its own
+    assert c.get("/api/prs/hidden/mine").json() == {"prs": []}
+    c.put("/api/prs/hidden/review", json={"prs": []})
+    assert json.loads((isolated_config.parent / "hidden.json").read_text()) == {}
+    assert c.get("/api/prs/hidden/jira").status_code == 404
+    assert c.put("/api/prs/hidden/jira", json={"prs": []}).status_code == 404
+
+
 def test_starred_shows_errors(serve, monkeypatch):
     c, _, _, _ = serve
 

@@ -8,15 +8,17 @@ const LABELS: Record<BulkAction, string> = { ...ACTION_LABELS, approve: 'approve
 const CONFIRMED: BulkAction[] = ['merge', 'approve']
 
 // Acts on the checked PRs: your PRs' actions, or approving review requests. Each button counts
-// the checked PRs it applies to, and is disabled when there are none
+// the checked PRs it applies to, and is disabled when there are none. Hide applies to any checked PR
 export function BulkBar({
   picked,
   mine,
   onRun,
+  onHide,
 }: {
   picked: Pr[]
   mine: boolean
   onRun: (action: BulkAction) => void
+  onHide: () => void
 }) {
   const actions: BulkAction[] = mine ? MINE_ACTIONS : ['approve']
   // any review request can be approved; your PRs say what they offer
@@ -47,6 +49,9 @@ export function BulkBar({
           </Button>
         )
       })}
+      <Button size="xs" variant="outline" disabled={!picked.length} onClick={onHide}>
+        hide ({picked.length})
+      </Button>
     </div>
   )
 }

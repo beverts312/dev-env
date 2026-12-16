@@ -1,8 +1,9 @@
 import { useMutation, useQuery, useQueryClient, type QueryKey } from '@tanstack/react-query'
 import { toast } from 'sonner'
 
-import { api, prName, type Done, type FolderRoot, type Pr, type TableId } from '@/lib/api'
-import { usePersistent } from '@/lib/store'
+import { api, prName, type Done, type FolderRoot, type Pr, type PrViewId, type TableId } from '@/lib/api'
+import { toggleHidden } from '@/lib/filters'
+import { readPersistent, usePersistent, writePersistent } from '@/lib/store'
 
 export const tableKey = (table: TableId) => ['table', table] as const
 
@@ -27,6 +28,42 @@ export function useTable<T extends TableId>(table: T) {
 
 export function useMeta() {
   return useQuery({ queryKey: ['meta'], queryFn: api.meta, staleTime: Infinity })
+}
+
+// The PRs hidden on a PR table, kept by the server on disk. Names hidden before then, in the
+// browser's filters, are moved over the first time the table has none
+export function useHidden(table: PrViewId) {
+  const qc = useQueryClient()
+  const key = ['hidden', table] as const
+  const query = useQuery({
+    queryKey: key,
+    queryFn: async () => {
+      const { prs } = await api.hidden(table)
+      const filtersKey = `be.filters.${table}`
+      const old = readPersistent<{ hidden?: string[] }>(filtersKey, {})
+      if (!old.hidden) return prs
+      const { hidden, ...rest } = old
+      const merged = [...new Set([...prs, ...hidden])]
+      const saved = merged.length === prs.length ? prs : (await api.setHidden(table, merged)).prs
+      writePersistent(filtersKey, rest)
+      return saved
+    },
+  })
+  const save = useMutation({
+    mutationFn: (prs: string[]) => api.setHidden(table, prs),
+    onMutate: (prs) => qc.setQueryData(key, prs),
+    onSuccess: (data) => qc.setQueryData(key, data.prs),
+    onError: (e) => {
+      toast.error(e.message)
+      void qc.invalidateQueries({ queryKey: key })
+    },
+  })
+  const hidden = query.data ?? []
+  return {
+    hidden,
+    toggle: (p: Pr) => save.mutate(toggleHidden(hidden, p)),
+    hideAll: (prs: Pr[]) => save.mutate([...new Set([...hidden, ...prs.map(prName)])]),
+  }
 }
 
 // The PRs starred from your PRs or reviews, kept by the browser as they last looked, so the

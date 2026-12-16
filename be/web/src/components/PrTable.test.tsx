@@ -68,6 +68,46 @@ describe('PrTable', () => {
     expect(within(bulk()).getByRole('button', { name: 'auto-merge (3)' })).toBeEnabled()
   })
 
+  it('hides a PR by saving it on the server, not in the browser', async () => {
+    const calls = mockApi({
+      'GET /tables/mine': table(MINE),
+      'GET /prs/hidden/mine': { prs: [] },
+      'PUT /prs/hidden/mine': { prs: ['acme/api#8'] },
+    })
+    renderApp(<PrTable table="mine" title="your PRs" />)
+    await screen.findByText('PR 8')
+    await userEvent.click(screen.getByRole('button', { name: 'hide acme/api#8' }))
+    await waitFor(() => expect(calls.find((c) => c.method === 'PUT')?.body).toEqual({ prs: ['acme/api#8'] }))
+    expect(readPersistent('be.filters.mine', {})).not.toHaveProperty('hidden')
+  })
+
+  it('hides the checked PRs in bulk', async () => {
+    const calls = mockApi({
+      'GET /tables/mine': table(MINE),
+      'GET /prs/hidden/mine': { prs: ['acme/api#7'] },
+      'PUT /prs/hidden/mine': { prs: ['acme/api#7', 'acme/api#8'] },
+    })
+    renderApp(<PrTable table="mine" title="your PRs" />)
+    await screen.findByText('PR 8')
+    await userEvent.click(screen.getByRole('checkbox', { name: 'select acme/api#8' }))
+    await userEvent.click(screen.getByRole('button', { name: 'hide (1)' }))
+    await waitFor(() => expect(calls.find((c) => c.method === 'PUT')?.body).toEqual({ prs: ['acme/api#7', 'acme/api#8'] }))
+    await waitFor(() => expect(screen.queryByText('PR 8')).not.toBeInTheDocument())
+  })
+
+  it('moves PRs hidden in the browser before to the server', async () => {
+    writePersistent('be.filters.mine', { checks: 'pass', draft: 'no', renovate: true, search: '', hidden: ['acme/api#8'] })
+    const calls = mockApi({
+      'GET /tables/mine': table(MINE),
+      'GET /prs/hidden/mine': { prs: ['acme/api#7'] },
+      'PUT /prs/hidden/mine': { prs: ['acme/api#7', 'acme/api#8'] },
+    })
+    renderApp(<PrTable table="mine" title="your PRs" />)
+    await waitFor(() => expect(screen.queryByText('PR 8')).not.toBeInTheDocument())
+    expect(calls.find((c) => c.method === 'PUT')?.body).toEqual({ prs: ['acme/api#7', 'acme/api#8'] })
+    expect(readPersistent('be.filters.mine', {})).not.toHaveProperty('hidden')
+  })
+
   it('runs a bulk action on the checked PRs', async () => {
     const calls = mockApi({
       'GET /tables/mine': table(MINE),

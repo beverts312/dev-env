@@ -13,9 +13,9 @@ import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
-import { tableKey, useAction, useAgent, useStarred, useStarredTable, useTable } from '@/hooks/queries'
+import { tableKey, useAction, useAgent, useHidden, useStarred, useStarredTable, useTable } from '@/hooks/queries'
 import { ACTION_LABELS, api, prName, type BulkAction, type MineAction, type Pr, type PrTableId, type PrViewId } from '@/lib/api'
-import { ALL, CHECK_STYLES, CHECKS, DRAFT, filtersOn, prShown, toggleAll, toggleHidden, usePrFilters } from '@/lib/filters'
+import { ALL, CHECK_STYLES, CHECKS, DRAFT, filtersOn, prShown, toggleAll, usePrFilters } from '@/lib/filters'
 import { cn } from '@/lib/utils'
 
 // What a PR table draws from: the server's table, or the starred PRs
@@ -62,19 +62,20 @@ function PrTableView({ table, title, data }: { table: PrViewId; title: string; d
   const [filters, setFilters] = usePrFilters(table)
   const [agent] = useAgent()
   const star = useStarred()
+  const hide = useHidden(table)
   const [picked, setPicked] = useState<Set<string>>(new Set())
   const review = useAction((p: Pr) => api.review(p.repo, p.number, agent))
   const act = useAction((action: MineAction, p: Pr) => api.mineAction(action, p.repo, p.number), ['mine'])
 
   const rows = data.rows
-  const shown = useMemo(() => (rows ?? []).filter((p) => prShown(p, filters, mine)), [rows, filters, mine])
+  const shown = useMemo(() => (rows ?? []).filter((p) => prShown(p, filters, mine, hide.hidden)), [rows, filters, mine, hide.hidden])
   // every author in the table, noting how many PRs each has
   const authors = useMemo(() => {
     const counts = new Map<string, number>()
     for (const p of rows ?? []) counts.set(p.author, (counts.get(p.author) ?? 0) + 1)
     return [...counts].sort(([a], [b]) => a.localeCompare(b)).map(([value, n]) => ({ value, note: String(n) }))
   }, [rows])
-  const hiddenNames = new Set(filters.hidden ?? [])
+  const hiddenNames = new Set(hide.hidden)
   const hiddenCount = (rows ?? []).filter((p) => hiddenNames.has(prName(p))).length
   // a hidden row is never acted on in bulk
   const pickedShown = shown.filter((p) => picked.has(prName(p)))
@@ -85,6 +86,11 @@ function PrTableView({ table, title, data }: { table: PrViewId; title: string; d
       else next.delete(prName(p))
       return next
     })
+
+  const hideBulk = () => {
+    hide.hideAll(pickedShown)
+    setPicked(new Set())
+  }
 
   const runBulk = async (action: BulkAction) => {
     if (!bulk) return
@@ -190,7 +196,7 @@ function PrTableView({ table, title, data }: { table: PrViewId; title: string; d
       }
     >
       {bulk && rows && rows.length > 0 && (
-        <BulkBar picked={pickedShown} mine={mine} onRun={runBulk} />
+        <BulkBar picked={pickedShown} mine={mine} onRun={runBulk} onHide={hideBulk} />
       )}
       {!rows || !rows.length ? (
         <SectionState
@@ -284,7 +290,7 @@ function PrTableView({ table, title, data }: { table: PrViewId; title: string; d
                         data-nav-hide
                         aria-label={`${hiddenNames.has(prName(p)) ? 'unhide' : 'hide'} ${prName(p)}`}
                         title={hiddenNames.has(prName(p)) ? 'unhide' : 'hide'}
-                        onClick={() => setFilters(toggleHidden(filters, p))}
+                        onClick={() => hide.toggle(p)}
                       >
                         {hiddenNames.has(prName(p)) ? <Eye /> : <EyeOff />}
                       </Button>

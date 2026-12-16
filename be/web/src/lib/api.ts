@@ -323,6 +323,8 @@ export const api = {
   bulk: (table: PrTableId, action: BulkAction, prs: string[]) =>
     request<BulkDone>('POST', '/prs/bulk', { action, prs, table }),
   starred: (prs: string[]) => request<StarredData>('POST', '/prs/starred', { prs }),
+  hidden: (table: PrViewId) => request<{ prs: string[] }>('GET', `/prs/hidden/${table}`),
+  setHidden: (table: PrViewId, prs: string[]) => request<{ prs: string[] }>('PUT', `/prs/hidden/${table}`, { prs }),
   openWorkspace: (name: string) => request<Done>('POST', `/workspaces/${segment(name)}/open`),
   openUrl: (url: string) => request<Done>('POST', '/open-url', { url }),
   openNotes: () => request<Done>('POST', '/notes/vscode'),

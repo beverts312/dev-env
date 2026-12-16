@@ -17,7 +17,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
-from be import claude_sessions, claude_usage, config, cursor_usage, gcal, github, gmail, jira, people, skill_pages, todo
+from be import claude_sessions, claude_usage, config, cursor_usage, gcal, github, gmail, hidden, jira, people, skill_pages, todo
 from be.commands import pr, ws
 from be.server import views
 from be.server.views import MINE_BUTTONS, SettingError
@@ -260,6 +260,36 @@ def starred(body: Starred) -> dict:
         log.warning("looking up starred PRs failed: %s", e.format_message())
         return {"rows": None, "merged": [], "error": e.format_message()}
     return {"rows": [views.pr_row(p, False) for p in rows], "merged": merged, "error": None}
+
+
+# the PR tables a PR can be hidden on: the server's, and the starred one
+HIDING_TABLES = (*pr.KINDS, "starred")
+
+
+class HiddenPrs(BaseModel):
+    prs: list[str]
+
+
+@router.get("/prs/hidden/{table}")
+def get_hidden(table: str) -> dict:
+    """The "repo#number" PRs hidden on a PR table, which are kept in hidden.json."""
+    if table not in HIDING_TABLES:
+        raise HTTPException(404, f"no table {table}")
+    try:
+        return {"prs": hidden.load().get(table, [])}
+    except click.ClickException as e:
+        raise ActionFailed(e.format_message()) from e
+
+
+@router.put("/prs/hidden/{table}")
+def put_hidden(table: str, body: HiddenPrs) -> dict:
+    """Replace the PRs hidden on a PR table."""
+    if table not in HIDING_TABLES:
+        raise HTTPException(404, f"no table {table}")
+    try:
+        return {"prs": hidden.save(table, body.prs)}
+    except OSError as e:
+        raise ActionFailed(f"could not save hidden PRs: {e}") from e
 
 
 @router.post("/prs/{action}")

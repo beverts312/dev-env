@@ -42,13 +42,13 @@ describe('prShown', () => {
   })
 
   it('hides the PRs marked hidden until showHidden, and keeps them across toggleAll', () => {
-    const hidden = toggleHidden(PR_DEFAULTS, pr({}))
-    expect(hidden.hidden).toEqual(['acme/api#1'])
-    expect(prShown(pr({}), hidden, false)).toBe(false)
-    expect(prShown(pr({ number: 2 }), hidden, false)).toBe(true)
-    expect(prShown(pr({}), { ...hidden, showHidden: true }, false)).toBe(true)
-    expect(toggleAll(toggleAll(hidden)).hidden).toEqual(['acme/api#1'])
-    expect(toggleHidden(hidden, pr({})).hidden).toEqual([])
+    const hidden = toggleHidden([], pr({}))
+    expect(hidden).toEqual(['acme/api#1'])
+    expect(prShown(pr({}), PR_DEFAULTS, false, hidden)).toBe(false)
+    expect(prShown(pr({ number: 2 }), PR_DEFAULTS, false, hidden)).toBe(true)
+    expect(prShown(pr({}), { ...PR_DEFAULTS, showHidden: true }, false, hidden)).toBe(true)
+    expect(toggleAll(toggleAll({ ...PR_DEFAULTS, showHidden: true })).showHidden).toBe(true)
+    expect(toggleHidden(hidden, pr({}))).toEqual([])
   })
 
   it('toggles every filter off, then back to the defaults, keeping the search', () => {
