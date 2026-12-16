@@ -1,6 +1,7 @@
-// A button on your own pull requests that opens a cmux workspace running /pr-comments-review on them.
+// A button on pull requests that opens a cmux workspace running a review skill on them: your own get
+// /pr-comments-review, everyone else's get /pr-review.
 // GitHub swaps pages without reloading, so the button is kept in step with the URL as it changes.
-const ID = 'be-comments-review'
+const ID = 'be-pr-button'
 const PR_PATH = /^\/([^/]+\/[^/]+)\/pull\/(\d+)(?:\/|$)/
 
 const prFromPath = () => {
@@ -11,15 +12,19 @@ const prFromPath = () => {
 // False only when the page shows both who you are and who opened the PR, and they differ
 const isMine = () => {
   const me = document.querySelector('meta[name="user-login"]')?.content
-  const author = document.querySelector('.gh-header-meta .author')?.textContent?.trim()
+  // The title ends "... by <author> · Pull Request #N · owner/repo"; the old header markup is the fallback
+  const author =
+    /\bby (\S+) · Pull Request #\d+/.exec(document.title)?.[1] ??
+    document.querySelector('.gh-header-meta .author')?.textContent?.trim()
   return !me || !author || me.toLowerCase() === author.toLowerCase()
 }
 
-function makeButton() {
+function makeButton(type, label) {
   const button = document.createElement('button')
   button.id = ID
   button.type = 'button'
-  button.textContent = 'Review comments'
+  button.dataset.type = type
+  button.textContent = label
   Object.assign(button.style, {
     position: 'fixed',
     right: '16px',
@@ -39,14 +44,14 @@ function makeButton() {
     if (!pr) return
     button.disabled = true
     button.textContent = 'Opening…'
-    chrome.runtime.sendMessage({ type: 'comments-review', ...pr }, (res) => {
+    chrome.runtime.sendMessage({ type, ...pr }, (res) => {
       const failed = chrome.runtime.lastError || !res?.ok
       button.textContent = failed ? 'Failed' : 'Opened in cmux'
       button.title = chrome.runtime.lastError?.message ?? res?.message ?? ''
       button.style.background = failed ? '#cf222e' : '#1a7f37'
       setTimeout(() => {
         button.disabled = false
-        button.textContent = 'Review comments'
+        button.textContent = label
         button.style.background = '#1f6feb'
       }, 4000)
     })
@@ -56,8 +61,11 @@ function makeButton() {
 
 function sync() {
   const existing = document.getElementById(ID)
-  if (!prFromPath() || !isMine()) return existing?.remove()
-  if (!existing) document.body.append(makeButton())
+  if (!prFromPath()) return existing?.remove()
+  const type = isMine() ? 'comments-review' : 'review'
+  if (existing?.dataset.type === type) return
+  existing?.remove()
+  document.body.append(makeButton(type, type === 'review' ? 'Review PR' : 'Review comments'))
 }
 
 sync()
