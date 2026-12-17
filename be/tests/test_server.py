@@ -1386,3 +1386,15 @@ def test_workspace_agents_reads_cmux_without_starting_it(serve, monkeypatch):
 
     monkeypatch.setattr(cmux, "agent_states", fail)
     assert c.get("/api/workspaces/agents").json() == {"agents": {}}
+
+
+def test_workspaces_sync_needs_cmux_running(serve, monkeypatch, tmp_path):
+    c, _, _, _ = serve
+    config.set_value("ws.dir", str(tmp_path))
+    monkeypatch.setattr(cmux, "find_cmux", lambda: "cmux")
+    monkeypatch.setattr(cmux, "cmux_ready", lambda binary: False)
+    body = c.post("/api/workspaces/sync").json()
+    assert body["synced"] == {}
+    monkeypatch.setattr(cmux, "cmux_ready", lambda binary: True)
+    monkeypatch.setattr(ws, "sync_task_status", lambda binary, entries: {"ACME-1": "working"})
+    assert c.post("/api/workspaces/sync").json()["synced"] == {"ACME-1": "working"}

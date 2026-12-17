@@ -84,6 +84,16 @@ SEARCH_FIELDS = "summary,issuetype,parent,status,assignee"
 IN_PROGRESS = "indeterminate"
 
 
+def task_status(issue: dict) -> str | None:
+    """The cmux task status an issue from search maps to, or None when it has no known status.
+
+    A status named like "In Review" is review whatever its category; else the category decides.
+    """
+    if "review" in issue.get("status", "").lower():
+        return "review"
+    return {"new": "todo", IN_PROGRESS: "working", "done": "done"}.get(issue.get("category", ""))
+
+
 def issue_row(issue: dict) -> dict:
     """An issue from the REST API, fetched with SEARCH_FIELDS, as search returns it."""
     fields = issue.get("fields") or {}

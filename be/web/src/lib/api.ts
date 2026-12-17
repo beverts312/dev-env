@@ -330,6 +330,7 @@ export const api = {
   hidden: (table: PrViewId) => request<{ prs: string[] }>('GET', `/prs/hidden/${table}`),
   setHidden: (table: PrViewId, prs: string[]) => request<{ prs: string[] }>('PUT', `/prs/hidden/${table}`, { prs }),
   agents: () => request<{ agents: Record<string, AgentState> }>('GET', '/workspaces/agents'),
+  syncWorkspaces: () => request<Done & { synced: Record<string, string> }>('POST', '/workspaces/sync'),
   openWorkspace: (name: string) => request<Done>('POST', `/workspaces/${segment(name)}/open`),
   openUrl: (url: string) => request<Done>('POST', '/open-url', { url }),
   openNotes: () => request<Done>('POST', '/notes/vscode'),

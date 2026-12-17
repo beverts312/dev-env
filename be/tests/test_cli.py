@@ -786,3 +786,36 @@ def test_ws_open_builds_the_layout_from_the_checkouts(tmp_path, monkeypatch):
     result = CliRunner().invoke(cli, ["ws", "open", "proj", "--dir", str(tmp_path)])
     assert result.exit_code == 0, result.output
     assert [s["name"] for s in ws.terminal_surfaces(calls[0]["layout"])] == ["claude", "api"]
+
+
+def test_ws_sync_sets_task_status_from_jira(tmp_path, monkeypatch):
+    for name in ("ACME-1-open", "ACME-2-review", "ACME-3-closed", "notes"):
+        (tmp_path / name).mkdir()
+    CliRunner().invoke(cli, ["config", "set", "jira.projects.ACME", "Acme"])
+    monkeypatch.setattr(cmux, "start", lambda: "cmux")
+    monkeypatch.setattr(
+        cmux, "open_workspaces", lambda binary: {"ACME-1-open": "ws_1", "ACME-2-review": "ws_2", "notes": "ws_4"}
+    )
+    searched = []
+    issues = [
+        {"key": "ACME-1", "status": "In Progress", "category": "indeterminate"},
+        {"key": "ACME-2", "status": "In Review", "category": "indeterminate"},
+    ]
+    monkeypatch.setattr(ws.jira, "search", lambda jql: searched.append(jql) or issues)
+    set_calls = []
+    monkeypatch.setattr(cmux, "set_task_status", lambda binary, workspace, status: set_calls.append((workspace, status)))
+    result = CliRunner().invoke(cli, ["ws", "sync", "--dir", str(tmp_path)])
+    assert result.exit_code == 0, result.output
+    assert searched == ["key in (ACME-1, ACME-2)"]
+    assert set_calls == [("ws_1", "working"), ("ws_2", "review")]
+    assert "ACME-2-review: review" in result.output
+
+
+def test_task_status_maps_jira_statuses():
+    from be import jira
+
+    assert jira.task_status({"status": "To Do", "category": "new"}) == "todo"
+    assert jira.task_status({"status": "Doing", "category": "indeterminate"}) == "working"
+    assert jira.task_status({"status": "Code Review", "category": "indeterminate"}) == "review"
+    assert jira.task_status({"status": "Closed", "category": "done"}) == "done"
+    assert jira.task_status({"status": "Odd", "category": ""}) is None

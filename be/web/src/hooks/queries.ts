@@ -33,6 +33,20 @@ export function useAgents(): Record<string, AgentState> {
   return query.data?.agents ?? {}
 }
 
+// Shows each open workspace's Jira status in cmux's sidebar. Called with quiet it says nothing,
+// for the syncs the page does itself.
+export function useSyncStatus() {
+  return useMutation({
+    mutationFn: (_quiet?: boolean) => api.syncWorkspaces(),
+    onSuccess: (done, quiet) => {
+      if (!quiet) toast.success(done.message)
+    },
+    onError: (e, quiet) => {
+      if (!quiet) toast.error(e.message)
+    },
+  })
+}
+
 export function useMeta() {
   return useQuery({ queryKey: ['meta'], queryFn: api.meta, staleTime: Infinity })
 }

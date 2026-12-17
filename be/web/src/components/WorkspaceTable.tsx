@@ -1,5 +1,5 @@
-import { useState } from 'react'
-import { Code, FolderOpen, MessagesSquare, Pencil, Trash2 } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import { Code, FolderOpen, MessagesSquare, Pencil, RefreshCcwDot, Trash2 } from 'lucide-react'
 
 import { ConfirmButton } from '@/components/ConfirmButton'
 import { EditWorkspaceDialog } from '@/components/EditWorkspaceDialog'
@@ -8,7 +8,7 @@ import { SectionState, TableSection } from '@/components/TableSection'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
-import { useAction, useAgents, useTable } from '@/hooks/queries'
+import { useAction, useAgents, useSyncStatus, useTable } from '@/hooks/queries'
 import { api, type AgentState, type Workspace } from '@/lib/api'
 
 const AGENT_DOT = { 'needs-you': 'bg-amber-500', working: 'bg-emerald-500 animate-pulse', idle: 'bg-muted-foreground/40' }
@@ -31,6 +31,11 @@ export function WorkspaceTable() {
   const data = useTable('workspaces')
   const agents = useAgents()
   const open = useAction(api.openWorkspace)
+  const sync = useSyncStatus()
+  const { mutate: syncQuietly } = sync
+  // the page's own syncs: when it loads, and after opening a workspace, which may start one
+  useEffect(() => syncQuietly(true), [syncQuietly])
+  const openWorkspace = (dir: string) => open.mutate([dir], { onSuccess: () => syncQuietly(true) })
   const vscode = useAction(api.openVscode)
   const remove = useAction(api.deleteWorkspace, ['workspaces', 'jira'])
   const [sessionsFor, setSessionsFor] = useState<string | null>(null)
@@ -43,6 +48,19 @@ export function WorkspaceTable() {
       shown={rows?.length}
       onRefresh={data.refresh}
       refreshing={data.refreshing}
+      actions={
+        <Button
+          variant="ghost"
+          size="sm"
+          className="text-muted-foreground"
+          title="show each open workspace's Jira status in cmux"
+          onClick={() => sync.mutate(false)}
+          disabled={sync.isPending}
+        >
+          <RefreshCcwDot className={sync.isPending ? 'animate-spin' : undefined} />
+          sync status
+        </Button>
+      }
     >
       {!rows || !rows.length ? (
         <SectionState
@@ -70,7 +88,8 @@ export function WorkspaceTable() {
                 data-nav-row
                 className="cursor-pointer"
                 onClick={(e) => {
-                  if (!(e.target as HTMLElement).closest('button')) open.mutate([w.dir])
+                  if (!(e.target as HTMLElement).closest('button'))
+                    openWorkspace(w.dir)
                 }}
               >
                 <TableCell className="font-medium">{w.dir}</TableCell>
@@ -105,7 +124,7 @@ export function WorkspaceTable() {
                     <MessagesSquare />
                     sessions
                   </Button>
-                  <Button size="xs" variant="outline" data-nav-primary onClick={() => open.mutate([w.dir])}>
+                  <Button size="xs" variant="outline" data-nav-primary onClick={() => openWorkspace(w.dir)}>
                     <FolderOpen />
                     open
                   </Button>

@@ -84,4 +84,16 @@ describe('WorkspaceTable', () => {
     await userEvent.setup().click(await screen.findByRole('button', { name: 'vscode' }))
     await waitFor(() => expect(calls.some((c) => c.method === 'POST' && c.path === '/workspaces/proj/vscode')).toBe(true))
   })
+
+  it('syncs Jira status on load, and again when the button is pressed', async () => {
+    const calls = mockApi({
+      'GET /tables/workspaces': DATA,
+      'POST /workspaces/sync': { message: 'updated 1 workspace(s)', synced: { proj: 'working' } },
+    })
+    renderApp(<WorkspaceTable />)
+    const syncs = () => calls.filter((c) => c.method === 'POST' && c.path === '/workspaces/sync').length
+    await waitFor(() => expect(syncs()).toBe(1))
+    await userEvent.setup().click(await screen.findByRole('button', { name: /sync status/ }))
+    await waitFor(() => expect(syncs()).toBe(2))
+  })
 })

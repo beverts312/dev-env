@@ -209,6 +209,17 @@ def find_workspace(cmux: str, title: str) -> str | None:
     return None
 
 
+def open_workspaces(cmux: str) -> dict[str, str]:
+    """Map the name of each open workspace to its id."""
+    found = run_json(cmux, ["workspace", "list"], "list cmux workspaces")
+    return {w["name"]: w["id"] for w in found if w.get("name") and w.get("id")}
+
+
+def set_task_status(cmux: str, workspace: str, status: str) -> None:
+    """Show status (todo, working, needs-attention, review or done) on workspace in cmux's sidebar."""
+    run_json(cmux, ["workspace", workspace, "update", "--task-status", status], f"set the status of cmux workspace {workspace}")
+
+
 def show_workspace(cmux: str, workspace: str) -> None:
     """Switch to workspace and bring cmux to the front."""
     run_json(cmux, ["workspace", workspace, "focus"], f"switch to cmux workspace {workspace}")

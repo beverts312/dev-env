@@ -320,6 +320,21 @@ def workspace_agents() -> dict:
         return {"agents": {}}
 
 
+@router.post("/workspaces/sync")
+def sync_workspaces(request: Request) -> dict:
+    """Show each open workspace's Jira status in cmux's sidebar, as `ws sync` does."""
+    with state(request).lock:
+        try:
+            parent, _ = config.resolve("ws.dir")
+            binary = cmux.find_cmux()
+            if not cmux.cmux_ready(binary):
+                return {"message": "cmux isn't running", "synced": {}}
+            done = ws.sync_task_status(binary, ws.workspace_entries(parent))
+        except click.ClickException as e:
+            raise ActionFailed(e.format_message()) from e
+    return {"message": f"updated {len(done)} workspace(s)", "synced": done}
+
+
 @router.post("/workspaces/{name}/open")
 def open_workspace(name: str, request: Request) -> dict:
     """Open a workspace directory in ws.dir, as `ws open` does."""

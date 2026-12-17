@@ -409,6 +409,35 @@ def refresh_issue_name(root: Path) -> None:
     click.echo(f"{root.name}: {issue_name}")
 
 
+def sync_task_status(binary: str, entries: list[Path]) -> dict[str, str]:
+    """Set the cmux task status of each open workspace named for a Jira issue from the issue's status.
+
+    Returns the status set, by workspace name. Workspaces that aren't open in cmux, or whose
+    directory name has no issue key, are skipped.
+    """
+    open_names = cmux.open_workspaces(binary)
+    keys = {}
+    for entry in entries:
+        name = read_manifest(entry).get("issue_name") or entry.name
+        key = issue_key(entry.name)
+        if key and name in open_names:
+            keys[key] = name
+    if not keys:
+        return {}
+    try:
+        issues = jira.search(f"key in ({', '.join(sorted(keys))})")
+    except jira.JiraError as e:
+        raise click.ClickException(f"could not read the issues from Jira: {e}") from e
+    done = {}
+    for issue in issues:
+        status = jira.task_status(issue)
+        name = keys.get(issue["key"].upper())
+        if status and name:
+            cmux.set_task_status(binary, open_names[name], status)
+            done[name] = status
+    return done
+
+
 def workspace_labels(entries: list[Path]) -> list[str]:
     """One line per workspace: its name, then its issue name and description."""
     width = max((len(entry.name) for entry in entries), default=0)
@@ -683,6 +712,18 @@ def list_workspaces(parent: str | None, interactive: bool | None, window: str | 
 
 
 ws.add_command(list_workspaces, name="ls")
+
+
+@ws.command(name="sync")
+@config.option("ws.dir", "--dir", "parent", help="Directory that holds the workspaces.")
+def sync_workspaces(parent: str | None) -> None:
+    """Show each open workspace's Jira status in cmux's sidebar."""
+    binary = cmux.start()
+    done = sync_task_status(binary, workspace_entries(parent))
+    for name, status in done.items():
+        click.echo(f"{name}: {status}")
+    if not done:
+        click.echo("no open workspaces for Jira issues")
 
 
 def delete_target(name: str, parent: str | None) -> Path:
