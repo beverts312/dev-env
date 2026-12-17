@@ -347,6 +347,8 @@ def workspace_details(root: Path) -> dict:
         details["primary_issue"] = manifest["primary_issue"]
     if manifest.get("issues"):
         details["issues"] = manifest["issues"]
+    if manifest.get("urls"):
+        details["urls"] = manifest["urls"]
     return details
 
 
@@ -390,6 +392,27 @@ def set_issues(root: Path, primary: str | None, secondary: list[str]) -> None:
     (root / MANIFEST).write_text(yaml.safe_dump(manifest, sort_keys=False))
     if changed:
         refresh_issue_name(root)
+
+
+def set_urls(root: Path, urls: list[str]) -> None:
+    """Save the links root's workspace opens as extra browser tabs, without duplicates.
+
+    Each must be an http or https URL, or nothing is saved.
+    """
+    clean = []
+    for url in urls:
+        url = url.strip()
+        parts = urllib.parse.urlsplit(url)
+        if parts.scheme not in ("http", "https") or not parts.netloc:
+            raise click.ClickException(f"{url} is not an http or https link")
+        if url not in clean:
+            clean.append(url)
+    manifest = read_manifest(root) or {"name": root.name, "description": "", "extra_dirs": []}
+    if clean:
+        manifest["urls"] = clean
+    else:
+        manifest.pop("urls", None)
+    (root / MANIFEST).write_text(yaml.safe_dump(manifest, sort_keys=False))
 
 
 def link_issue(root: Path, key: str, primary: bool = False) -> None:
@@ -527,9 +550,12 @@ def build_layout(root: Path, extra_dirs: list[Path], model: str = "", links: lis
 
 
 def workspace_links(root: Path) -> list[tuple[str, str]]:
-    """The right pane's tabs, as (name, url) pairs: root's page in the BE UI."""
+    """The right pane's tabs, as (name, url) pairs: root's page in the BE UI, then its saved links."""
     base, _ = config.resolve("be.url")
-    return [("workspace", f"{(base or '').rstrip('/')}/workspaces/{urllib.parse.quote(root.name, safe='')}")]
+    links = [("workspace", f"{(base or '').rstrip('/')}/workspaces/{urllib.parse.quote(root.name, safe='')}")]
+    for url in read_manifest(root).get("urls") or []:
+        links.append((urllib.parse.urlsplit(url).netloc or url, url))
+    return links
 
 
 @ws.command()

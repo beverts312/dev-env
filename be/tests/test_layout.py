@@ -180,3 +180,17 @@ def test_workspace_links_open_the_workspace_page(tmp_path, monkeypatch):
 
     monkeypatch.setattr(config, "resolve", lambda name: ("http://be/", "default"))
     assert ws.workspace_links(tmp_path / "my proj") == [("workspace", "http://be/workspaces/my%20proj")]
+
+
+def test_saved_urls_become_more_tabs_and_must_be_web_links(tmp_path, monkeypatch):
+    from be import config
+
+    monkeypatch.setattr(config, "resolve", lambda name: ("http://be", "default"))
+    ws.write_manifest(tmp_path, "", [])
+    with pytest.raises(click.ClickException, match="not an http"):
+        ws.set_urls(tmp_path, ["https://a.test/x", "ftp://nope"])
+    assert "urls" not in ws.read_manifest(tmp_path)
+    ws.set_urls(tmp_path, [" https://a.test/x ", "https://a.test/x", "http://b.test"])
+    assert ws.workspace_links(tmp_path)[1:] == [("a.test", "https://a.test/x"), ("b.test", "http://b.test")]
+    ws.set_urls(tmp_path, [])
+    assert len(ws.workspace_links(tmp_path)) == 1

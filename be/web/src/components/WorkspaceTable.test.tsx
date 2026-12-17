@@ -45,6 +45,7 @@ describe('WorkspaceTable', () => {
         description: '',
         primary_issue: '',
         issues: [],
+        urls: [],
       }),
     )
   })

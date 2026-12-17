@@ -114,6 +114,17 @@ export function WorkspacePage() {
               <span className="text-muted-foreground">none</span>
             )}
           </Detail>
+          {!!workspace.urls?.length && (
+            <Detail label="urls">
+              <div className="flex flex-col">
+                {workspace.urls.map((u) => (
+                  <a key={u} href={u} target="_blank" rel="noreferrer" className="truncate text-primary hover:underline">
+                    {u}
+                  </a>
+                ))}
+              </div>
+            </Detail>
+          )}
           {!!workspace.extra_dirs.length && <Detail label="extra dirs">{workspace.extra_dirs.join(', ')}</Detail>}
         </dl>
       )}

@@ -10,6 +10,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { RepoPicker } from '@/components/RepoPicker'
+import { ChipInput, normalizeIssueKey, normalizeLink } from '@/components/ChipInput'
 import { Input } from '@/components/ui/input'
 import { Field } from '@/components/WorkspaceDialog'
 import { useAction } from '@/hooks/queries'
@@ -28,7 +29,8 @@ export function EditWorkspaceDialog({ workspace, onClose }: { workspace: Workspa
   const [extraDirs, setExtraDirs] = useState(workspace.extra_dirs.join(', '))
   const [description, setDescription] = useState(workspace.description)
   const [primary, setPrimary] = useState(workspace.primary_issue ?? '')
-  const [issues, setIssues] = useState((workspace.issues ?? []).join(', '))
+  const [urls, setUrls] = useState(workspace.urls ?? [])
+  const [issues, setIssues] = useState(workspace.issues ?? [])
   const edit = useAction(api.editWorkspace, ['workspaces', 'jira'])
 
   // owner/repo is checked out in a directory named after the repo
@@ -39,7 +41,7 @@ export function EditWorkspaceDialog({ workspace, onClose }: { workspace: Workspa
 
   const submit = (e: FormEvent) => {
     e.preventDefault()
-    edit.mutate([workspace.dir, { repos: repos.join(','), extra_dirs: extraDirs, description, primary_issue: primary, issues: split(issues) }], { onSuccess: onClose })
+    edit.mutate([workspace.dir, { repos: repos.join(','), extra_dirs: extraDirs, description, primary_issue: primary, issues, urls }], { onSuccess: onClose })
   }
 
   return (
@@ -64,7 +66,10 @@ export function EditWorkspaceDialog({ workspace, onClose }: { workspace: Workspa
               <Input value={primary} onChange={(e) => setPrimary(e.target.value)} placeholder="blank: the one it is named for" />
             </Field>
             <Field label="other jiras">
-              <Input value={issues} onChange={(e) => setIssues(e.target.value)} placeholder="comma separated keys" />
+              <ChipInput value={issues} onChange={setIssues} normalize={normalizeIssueKey} label="add an issue key" />
+            </Field>
+            <Field label="urls">
+              <ChipInput value={urls} onChange={setUrls} normalize={normalizeLink} label="add a link" />
             </Field>
             <Field label="description">
               <Input value={description} onChange={(e) => setDescription(e.target.value)} />

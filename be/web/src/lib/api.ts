@@ -58,6 +58,8 @@ export type Workspace = {
   primary_issue?: string
   // the secondary issues
   issues?: string[]
+  // links opened as extra browser tabs
+  urls?: string[]
 }
 
 // What the coding agents in an open cmux workspace are doing: needs-you is an agent that finished
@@ -377,6 +379,7 @@ export const api = {
     description: string
     primary_issue: string
     issues: string[]
+    urls: string[]
   }) => request<Done>('PUT', `/workspaces/${segment(name)}`, fields),
   workspaceSessions: (name: string) =>
     request<{ sessions: ClaudeSession[] }>('GET', `/workspaces/${segment(name)}/sessions`),

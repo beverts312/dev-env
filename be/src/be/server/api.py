@@ -628,6 +628,8 @@ class EditedWorkspace(BaseModel):
     # the issues linked to it, saved when given; an empty primary goes back to the one it is named for
     primary_issue: str | None = None
     issues: list[str] | None = None
+    # the links it opens as extra browser tabs, saved when given
+    urls: list[str] | None = None
 
 
 @router.put("/workspaces/{name}")
@@ -642,6 +644,9 @@ def edit_workspace(name: str, body: EditedWorkspace, request: Request) -> dict:
             for key in [body.primary_issue or "", *(body.issues or [])]:
                 if key.strip() and not jira.ISSUE_KEY.fullmatch(key.strip().upper()):
                     raise HTTPException(400, f"{key!r} is not an issue key")
+            if body.urls is not None:
+                # a bad link fails before anything is cloned or deleted
+                ws.set_urls(root, body.urls)
             done = ws.edit_workspace(root, body.repos.strip(), body.extra_dirs.strip(), body.description.strip(), org)
             if body.primary_issue is not None or body.issues is not None:
                 manifest = ws.read_manifest(root)
