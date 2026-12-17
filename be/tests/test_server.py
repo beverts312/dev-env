@@ -1398,3 +1398,24 @@ def test_workspaces_sync_needs_cmux_running(serve, monkeypatch, tmp_path):
     monkeypatch.setattr(cmux, "cmux_ready", lambda binary: True)
     monkeypatch.setattr(ws, "sync_task_status", lambda binary, entries: {"ACME-1": "working"})
     assert c.post("/api/workspaces/sync").json()["synced"] == {"ACME-1": "working"}
+
+
+def test_workspace_git_reads_each_checkout_through_cmux(serve, monkeypatch, tmp_path):
+    c, _, _, _ = serve
+    (tmp_path / "proj" / "api" / ".git").mkdir(parents=True)
+    (tmp_path / "proj" / "web" / ".git").mkdir(parents=True)
+    config.set_value("ws.dir", str(tmp_path))
+    monkeypatch.setattr(cmux, "find_cmux", lambda: "cmux")
+    monkeypatch.setattr(cmux, "cmux_ready", lambda binary: False)
+    assert c.get("/api/workspaces/git").json() == {"git": {}}
+    monkeypatch.setattr(cmux, "cmux_ready", lambda binary: True)
+
+    def state(binary, path):
+        if path.endswith("web"):
+            raise click.ClickException("could not read")
+        return {"branch": "main", "ahead": 1, "behind": 0, "changed": 2}
+
+    monkeypatch.setattr(cmux, "git_state", state)
+    assert c.get("/api/workspaces/git").json() == {
+        "git": {"proj": {"api": {"branch": "main", "ahead": 1, "behind": 0, "changed": 2}}}
+    }

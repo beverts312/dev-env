@@ -8,8 +8,8 @@ import { SectionState, TableSection } from '@/components/TableSection'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
-import { useAction, useAgents, useSyncStatus, useTable } from '@/hooks/queries'
-import { api, type AgentState, type Workspace } from '@/lib/api'
+import { useAction, useAgents, useGit, useSyncStatus, useTable } from '@/hooks/queries'
+import { api, type AgentState, type GitState, type Workspace } from '@/lib/api'
 
 const AGENT_DOT = { 'needs-you': 'bg-amber-500', working: 'bg-emerald-500 animate-pulse', idle: 'bg-muted-foreground/40' }
 const AGENT_LABEL = { 'needs-you': 'needs you', working: 'working', idle: 'idle' }
@@ -25,11 +25,20 @@ function AgentCell({ agent }: { agent?: AgentState }) {
   )
 }
 
+// What a checkout has to push or save, e.g. "3± ↑2 ↓1"; nothing when it is clean and level
+function gitSummary(g?: GitState) {
+  if (!g) return ''
+  return [g.changed ? `${g.changed}±` : '', g.ahead ? `↑${g.ahead}` : '', g.behind ? `↓${g.behind}` : '']
+    .filter(Boolean)
+    .join(' ')
+}
+
 // The workspaces in ws.dir; clicking one opens it, as `ws open` does; sessions lists its claude sessions;
 // edit changes its repos, extra dirs, and description
 export function WorkspaceTable() {
   const data = useTable('workspaces')
   const agents = useAgents()
+  const git = useGit()
   const open = useAction(api.openWorkspace)
   const sync = useSyncStatus()
   const { mutate: syncQuietly } = sync
@@ -103,11 +112,15 @@ export function WorkspaceTable() {
                 <TableCell className="max-w-72 truncate text-muted-foreground">{w.description}</TableCell>
                 <TableCell>
                   <div className="flex flex-wrap gap-1">
-                    {w.repos.map((r) => (
-                      <Badge key={r} variant="secondary">
-                        {r}
-                      </Badge>
-                    ))}
+                    {w.repos.map((r) => {
+                      const g = git[w.dir]?.[r]
+                      return (
+                        <Badge key={r} variant="secondary" title={g?.branch || undefined}>
+                          {r}
+                          {gitSummary(g) && <span className="ml-1 font-normal text-muted-foreground">{gitSummary(g)}</span>}
+                        </Badge>
+                      )
+                    })}
                   </div>
                 </TableCell>
                 <TableCell className="text-xs text-muted-foreground">{w.extra_dirs.join(', ')}</TableCell>

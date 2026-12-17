@@ -271,6 +271,19 @@ def agent_states(cmux: str) -> dict[str, dict]:
     return states
 
 
+def git_state(cmux: str, path: str) -> dict:
+    """The branch of the checkout at path, how far it is ahead of and behind its upstream, and
+    how many files have uncommitted changes."""
+    status = run_json(cmux, ["git", "status", "--path", path], f"read the git status of {path}")
+    diff = run_json(cmux, ["git", "diff", "--path", path, "--scope", "uncommitted"], f"read the git diff of {path}")
+    return {
+        "branch": status.get("branch") or "",
+        "ahead": status.get("ahead") or 0,
+        "behind": status.get("behind") or 0,
+        "changed": diff.get("total_files") or 0,
+    }
+
+
 def focus_existing(cmux: str, title: str) -> bool:
     """Switch to the open workspace titled title; False if there is none."""
     found = find_workspace(cmux, title)

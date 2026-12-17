@@ -61,6 +61,9 @@ export type Workspace = {
 // or waits on a dialog, with cmux's reason
 export type AgentState = { state: 'needs-you' | 'working' | 'idle'; reason: string | null }
 
+// A workspace checkout's branch, commits ahead of and behind its upstream, and files with uncommitted changes
+export type GitState = { branch: string; ahead: number; behind: number; changed: number }
+
 // A Claude Code session run in a workspace, or a folder under it (subdir)
 export type ClaudeSession = {
   id: string
@@ -330,6 +333,7 @@ export const api = {
   hidden: (table: PrViewId) => request<{ prs: string[] }>('GET', `/prs/hidden/${table}`),
   setHidden: (table: PrViewId, prs: string[]) => request<{ prs: string[] }>('PUT', `/prs/hidden/${table}`, { prs }),
   agents: () => request<{ agents: Record<string, AgentState> }>('GET', '/workspaces/agents'),
+  git: () => request<{ git: Record<string, Record<string, GitState>> }>('GET', '/workspaces/git'),
   syncWorkspaces: () => request<Done & { synced: Record<string, string> }>('POST', '/workspaces/sync'),
   openWorkspace: (name: string) => request<Done>('POST', `/workspaces/${segment(name)}/open`),
   openUrl: (url: string) => request<Done>('POST', '/open-url', { url }),

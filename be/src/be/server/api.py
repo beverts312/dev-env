@@ -320,6 +320,39 @@ def workspace_agents() -> dict:
         return {"agents": {}}
 
 
+@router.get("/workspaces/git")
+def workspace_git() -> dict:
+    """The branch, ahead and behind counts and changed files of each checkout in each workspace in
+    ws.dir, as {workspace dir: {repo: state}}. Like the agents it is empty with cmux closed."""
+    try:
+        binary = cmux.find_cmux()
+        parent, _ = config.resolve("ws.dir")
+        if not parent or not cmux.cmux_ready(binary):
+            return {"git": {}}
+        checkouts = [
+            (entry.name, repo, str(entry / repo))
+            for entry in ws.workspace_entries(parent)
+            for repo in ws.workspace_details(entry)["repos"]
+        ]
+
+        def read(item: tuple[str, str, str]) -> dict | None:
+            try:
+                return cmux.git_state(binary, item[2])
+            except click.ClickException:
+                return None  # a checkout cmux can't read shows nothing
+
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            states = list(pool.map(read, checkouts))
+    except click.ClickException as e:
+        log.warning("reading workspace git state failed: %s", e.format_message())
+        return {"git": {}}
+    out: dict[str, dict] = {}
+    for (name, repo, _), found in zip(checkouts, states):
+        if found:
+            out.setdefault(name, {})[repo] = found
+    return {"git": out}
+
+
 @router.post("/workspaces/sync")
 def sync_workspaces(request: Request) -> dict:
     """Show each open workspace's Jira status in cmux's sidebar, as `ws sync` does."""

@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient, type QueryKey } from '@tanstack/react-query'
 import { toast } from 'sonner'
 
-import { api, prName, type AgentState, type Done, type FolderRoot, type Pr, type PrViewId, type TableId } from '@/lib/api'
+import { api, prName, type AgentState, type GitState, type Done, type FolderRoot, type Pr, type PrViewId, type TableId } from '@/lib/api'
 import { toggleHidden } from '@/lib/filters'
 import { readPersistent, usePersistent, writePersistent } from '@/lib/store'
 
@@ -31,6 +31,12 @@ export function useTable<T extends TableId>(table: T) {
 export function useAgents(): Record<string, AgentState> {
   const query = useQuery({ queryKey: ['agents'], queryFn: api.agents, refetchInterval: 5000 })
   return query.data?.agents ?? {}
+}
+
+// The git state of each workspace's checkouts, by workspace dir then repo, reread every half minute
+export function useGit(): Record<string, Record<string, GitState>> {
+  const query = useQuery({ queryKey: ['git'], queryFn: api.git, refetchInterval: 30000 })
+  return query.data?.git ?? {}
 }
 
 // Shows each open workspace's Jira status in cmux's sidebar. Called with quiet it says nothing,

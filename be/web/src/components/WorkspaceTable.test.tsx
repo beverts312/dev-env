@@ -96,4 +96,13 @@ describe('WorkspaceTable', () => {
     await userEvent.setup().click(await screen.findByRole('button', { name: /sync status/ }))
     await waitFor(() => expect(syncs()).toBe(2))
   })
+
+  it('shows what each checkout has to save or push', async () => {
+    mockApi({
+      'GET /tables/workspaces': DATA,
+      'GET /workspaces/git': { git: { proj: { api: { branch: 'feat/x', ahead: 2, behind: 1, changed: 3 } } } },
+    })
+    renderApp(<WorkspaceTable />)
+    expect(await screen.findByText('3± ↑2 ↓1')).toBeInTheDocument()
+  })
 })

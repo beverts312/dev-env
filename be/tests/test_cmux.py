@@ -184,3 +184,15 @@ def test_agent_states_reports_the_state_that_most_needs_you(monkeypatch):
         "quiet": {"state": "idle", "reason": None},
         "done": {"state": "needs-you", "reason": "Claude finished"},
     }
+
+
+def test_git_state_reads_branch_counts_and_changed_files(monkeypatch):
+    answers = {
+        "status": {"branch": "feat/x", "ahead": 2, "behind": 1},
+        "diff": {"total_files": 3},
+    }
+    monkeypatch.setattr(cmux, "run_json", lambda binary, args, what: answers[args[1]])
+    assert cmux.git_state("cmux", "/w/api") == {"branch": "feat/x", "ahead": 2, "behind": 1, "changed": 3}
+    answers["status"] = {"detached": True}
+    answers["diff"] = {}
+    assert cmux.git_state("cmux", "/w/api") == {"branch": "", "ahead": 0, "behind": 0, "changed": 0}
