@@ -110,7 +110,8 @@ export function RepoPicker({
             setOpen(true)
             setActive(-1)
           }}
-          onFocus={() => setOpen(true)}
+          // a click opens the list, but focusing it by itself, as a dialog does on opening, doesn't
+          onClick={() => setOpen(true)}
           onBlur={() => setOpen(false)}
           onKeyDown={onKeyDown}
           onPaste={onPaste}

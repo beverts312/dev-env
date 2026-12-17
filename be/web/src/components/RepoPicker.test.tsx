@@ -32,6 +32,17 @@ describe('RepoPicker', () => {
     expect(screen.getByLabelText('remove app')).toBeInTheDocument()
   })
 
+  it('does not open the list just because it was focused, only on a click', async () => {
+    mockApi({ 'GET /repos': REPOS })
+    renderApp(<Harness />)
+    const input = screen.getByLabelText('add a repo')
+    input.focus()
+    await screen.findByLabelText('add a repo')
+    expect(screen.queryByRole('listbox')).not.toBeInTheDocument()
+    await userEvent.click(input)
+    expect(await screen.findByRole('listbox')).toBeInTheDocument()
+  })
+
   it('takes typed text as it is, and ignores a repo already chosen', async () => {
     mockApi({ 'GET /repos': REPOS })
     renderApp(<Harness initial={['api']} />)
