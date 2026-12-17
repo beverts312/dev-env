@@ -168,10 +168,15 @@ def issue_node(issue: dict, workspaces: dict[str, str]) -> dict:
     }
 
 
+def row_issues(row: dict) -> list[str]:
+    """The issue keys a workspace row is linked to: its primary one if set, then the secondary ones."""
+    return [k for k in [row.get("primary_issue"), *(row.get("issues") or [])] if k]
+
+
 def issue_tree(issues: list[dict], workspaces: list[dict]) -> dict:
     """The tree for the app, with the projects and statuses its filters offer; workspaces is as
     workspace_rows gives them."""
-    names = ws.issue_workspaces([(row["dir"], row.get("issues")) for row in workspaces])
+    names = ws.issue_workspaces([(row["dir"], row_issues(row)) for row in workspaces])
     notes = project_notes()
     projects = sorted({issue_project(issue) for issue in tree_issues(issues)})
     return {
@@ -186,6 +191,31 @@ def feature_tree(key: str, workspaces: list[dict]) -> dict:
     root = jira.feature_tree(key)
     attach_prs([root])
     return issue_tree([root], workspaces)
+
+
+def workspace_tree(row: dict, workspaces: list[dict]) -> dict:
+    """The tree of the issues a workspace row is linked to, each with everything under it, as
+    issue_tree shapes it, plus "pr_error" when your PRs couldn't be told from others'.
+
+    The primary issue is first; with none (a workspace not named for an issue) the tree is empty. Each
+    issue's PRs are the open ones you authored that name it.
+    """
+    root = ws.workspace_root(row["dir"], config.resolve("ws.dir")[0])
+    keys = [k for k in dict.fromkeys([ws.primary_key(root), *(row.get("issues") or [])]) if k]
+    trees = [jira.feature_tree(key) for key in keys]
+    # a linked issue that sits under another linked one shows there, not twice
+    inside = {i["key"] for tree in trees for child in tree["children"] for i in tree_issues([child])}
+    trees = [tree for tree in trees if tree["key"] not in inside]
+    attach_prs(trees)
+    pr_error = None
+    try:
+        mine = {f"{p['repo']}#{p['number']}" for p in pr.authored_prs()}
+    except click.ClickException as e:
+        log.warning("finding your PRs failed: %s", e.format_message())
+        mine, pr_error = set(), e.format_message()
+    for issue in tree_issues(trees):
+        issue["prs"] = [p for p in issue.get("prs", []) if f"{p['repo']}#{p['number']}" in mine]
+    return {**issue_tree(trees, workspaces), "pr_error": pr_error}
 
 
 def save_setting(key: str, value: str, name: str = "", unset: bool = False) -> str:

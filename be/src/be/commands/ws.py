@@ -60,16 +60,6 @@ def claude_command(extra_dirs: list[Path], model: str = "", extra: list[str] = (
     return " ".join(parts)
 
 
-def pane_name(name: str, used: set[str]) -> str:
-    candidate = name
-    suffix = 2
-    while candidate in used:
-        candidate = f"{name}-{suffix}"
-        suffix += 1
-    used.add(candidate)
-    return candidate
-
-
 def workspace_root(work_dir: str, parent: str | None) -> Path:
     """Resolve WORK_DIR. Absolute paths win; relative ones sit under the parent."""
     path = Path(work_dir).expanduser()
@@ -238,7 +228,7 @@ def open_root(root: Path, model: str | None = None, window: str | None = None) -
     if cmux.focus_existing(binary, name):
         return
     details = workspace_details(root)
-    layout = layout_for(root, details["repos"], [Path(d) for d in details["extra_dirs"]], model or "")
+    layout = build_layout(root, [Path(d) for d in details["extra_dirs"]], model or "", workspace_links(root))
     cmux.new_workspace(binary, name, str(root), layout=layout)
 
 
@@ -353,18 +343,75 @@ def workspace_details(root: Path) -> dict:
     }
     if manifest.get("issue_name"):
         details["issue_name"] = manifest["issue_name"]
+    if manifest.get("primary_issue"):
+        details["primary_issue"] = manifest["primary_issue"]
     if manifest.get("issues"):
         details["issues"] = manifest["issues"]
     return details
 
 
-def link_issue(root: Path, key: str) -> None:
-    """Save key in root's manifest, so the issue finds this workspace though it isn't named after it."""
-    manifest = read_manifest(root) or {"name": root.name, "description": "", "extra_dirs": []}
+def linked_issues(manifest: dict) -> list[str]:
+    """Every issue key saved in manifest: its primary issue, if one was set, then the secondary ones."""
     issues = manifest.get("issues") if isinstance(manifest.get("issues"), list) else []
-    if key not in issues:
-        manifest["issues"] = [*issues, key]
+    return [k for k in [manifest.get("primary_issue"), *issues] if k]
+
+
+def primary_key(root: Path) -> str | None:
+    """The key of root's primary issue: the one set in the manifest, else the one root is named for."""
+    return read_manifest(root).get("primary_issue") or issue_key(root.name)
+
+
+def set_issues(root: Path, primary: str | None, secondary: list[str]) -> None:
+    """Save root's primary issue and its secondary ones, upper-cased and without duplicates.
+
+    An empty primary goes back to the issue root is named for. Changing the primary forgets the
+    issue name looked up for the old one, and looks it up again.
+    """
+    manifest = read_manifest(root) or {"name": root.name, "description": "", "extra_dirs": []}
+    primary = (primary or "").strip().upper()
+    seen = {primary}
+    issues = []
+    for key in secondary:
+        key = key.strip().upper()
+        if key and key not in seen:
+            seen.add(key)
+            issues.append(key)
+    changed = primary != (manifest.get("primary_issue") or "")
+    if primary:
+        manifest["primary_issue"] = primary
+    else:
+        manifest.pop("primary_issue", None)
+    if issues:
+        manifest["issues"] = issues
+    else:
+        manifest.pop("issues", None)
+    if changed:
+        manifest.pop("issue_name", None)
     (root / MANIFEST).write_text(yaml.safe_dump(manifest, sort_keys=False))
+    if changed:
+        refresh_issue_name(root)
+
+
+def link_issue(root: Path, key: str, primary: bool = False) -> None:
+    """Save key in root's manifest as a secondary issue, or as its primary one, so the issue finds
+    this workspace though it isn't named after it."""
+    manifest = read_manifest(root) or {"name": root.name, "description": "", "extra_dirs": []}
+    secondary = manifest.get("issues") if isinstance(manifest.get("issues"), list) else []
+    current = manifest.get("primary_issue") or issue_key(root.name)
+    if primary:
+        # the old primary stays linked, as a secondary
+        set_issues(root, key, [k for k in [current, *secondary] if k and k.upper() != key.upper()])
+    elif key.upper() != (current or "").upper():
+        set_issues(root, manifest.get("primary_issue"), [*secondary, key])
+
+
+def unlink_issue(root: Path, key: str) -> None:
+    """Take key off root's manifest, whether it is the primary issue or a secondary one."""
+    manifest = read_manifest(root)
+    key = key.upper()
+    secondary = [k for k in manifest.get("issues") or [] if k.upper() != key]
+    primary = manifest.get("primary_issue")
+    set_issues(root, "" if primary and primary.upper() == key else primary, secondary)
 
 
 def issue_workspaces(workspaces: list[tuple[str, object]]) -> dict[str, str]:
@@ -397,10 +444,11 @@ def fetch_issue_name(name: str) -> str | None:
 
 def refresh_issue_name(root: Path) -> None:
     """Look up root's Jira issue again and save its summary in the manifest."""
-    if not issue_key(root.name):
+    key = primary_key(root)
+    if not key:
         click.echo(f"{root.name} does not start with a key in jira.projects", err=True)
         return
-    issue_name = fetch_issue_name(root.name)
+    issue_name = fetch_issue_name(key)
     if not issue_name:
         return
     manifest = read_manifest(root) or {"name": root.name, "description": "", "extra_dirs": []}
@@ -466,21 +514,22 @@ def prompt_create(
     return work_dir, repos, extra_dirs, description
 
 
-def build_layout(root: Path, repos: list[str], extra_dirs: list[Path], model: str = "") -> dict:
-    used: set[str] = set()
-    panes = [terminal_pane(pane_name(repo, used), root / repo) for repo in repos]
-    panes += [terminal_pane(pane_name(directory.name, used), directory) for directory in extra_dirs]
-    right = panes[-1]
-    for pane in reversed(panes[:-1]):
-        right = {"direction": "vertical", "children": [pane, right]}
-    return {
-        "direction": "horizontal",
-        "split": 0.5,
-        "children": [
-            terminal_pane("claude", root, command=claude_command(extra_dirs, model), focus=True),
-            right,
-        ],
-    }
+def build_layout(root: Path, extra_dirs: list[Path], model: str = "", links: list[tuple[str, str]] = ()) -> dict:
+    """claude on the left and a tab per link on the right, with a terminal at root underneath.
+
+    links is (name, url) pairs; without any, claude takes the whole top.
+    """
+    top = terminal_pane("claude", root, command=claude_command(extra_dirs, model), focus=True)
+    if links:
+        right = {"pane": {"surfaces": [{"type": "browser", "name": name, "url": url} for name, url in links]}}
+        top = {"direction": "horizontal", "split": 0.5, "children": [top, right]}
+    return {"direction": "vertical", "children": [top, terminal_pane("shell", root)]}
+
+
+def workspace_links(root: Path) -> list[tuple[str, str]]:
+    """The right pane's tabs, as (name, url) pairs: root's page in the BE UI."""
+    base, _ = config.resolve("be.url")
+    return [("workspace", f"{(base or '').rstrip('/')}/workspaces/{urllib.parse.quote(root.name, safe='')}")]
 
 
 @ws.command()
@@ -561,18 +610,9 @@ def create_workspace(
     for repo in repo_names:
         if clone(repo_slug(repo, org)) != 0:
             click.echo(f"clone of {repo} failed; continuing", err=True)
-    # owner/repo clones into a directory named after the repo
-    checkouts = [repo.rsplit("/", 1)[-1] for repo in repo_names]
 
     binary = cmux.start()
-    cmux.new_workspace(binary, issue_name or root.name, str(root), layout=layout_for(root, checkouts, dirs, model))
-
-
-def layout_for(root: Path, checkouts: list[str], dirs: list[Path], model: str) -> dict:
-    """claude beside a pane per checkout and extra dir, or claude alone."""
-    if checkouts or dirs:
-        return build_layout(root, checkouts, dirs, model)
-    return terminal_pane("claude", root, command=claude_command([], model), focus=True)
+    cmux.new_workspace(binary, issue_name or root.name, str(root), layout=build_layout(root, dirs, model, workspace_links(root)))
 
 
 def unsaved_work(checkout: Path) -> bool:
@@ -646,6 +686,35 @@ def edit_workspace(
 def open_workspace(name: str, parent: str | None, model: str, window: str | None) -> None:
     """Open workspace NAME in cmux, with Claude in the main pane."""
     open_root(workspace_root(name, parent), model, window)
+
+
+@ws.command(name="link")
+@click.argument("name")
+@click.argument("key")
+@click.option("--primary", is_flag=True, help="Make KEY the primary issue; the old one becomes secondary.")
+@config.option("ws.dir", "--dir", "parent", help="Parent directory for a relative NAME (default: current directory).")
+def link_workspace(name: str, key: str, primary: bool, parent: str | None) -> None:
+    """Link Jira issue KEY to workspace NAME, as a secondary issue unless --primary."""
+    root = workspace_root(name, parent)
+    if not root.is_dir():
+        raise click.ClickException(f"{root} is not a directory")
+    if not jira.ISSUE_KEY.fullmatch(key.upper()):
+        raise click.UsageError(f"{key!r} is not an issue key")
+    link_issue(root, key.upper(), primary)
+    click.echo(f"linked {key.upper()} to {root.name}")
+
+
+@ws.command(name="unlink")
+@click.argument("name")
+@click.argument("key")
+@config.option("ws.dir", "--dir", "parent", help="Parent directory for a relative NAME (default: current directory).")
+def unlink_workspace(name: str, key: str, parent: str | None) -> None:
+    """Take Jira issue KEY off workspace NAME."""
+    root = workspace_root(name, parent)
+    if not root.is_dir():
+        raise click.ClickException(f"{root} is not a directory")
+    unlink_issue(root, key.upper())
+    click.echo(f"unlinked {key.upper()} from {root.name}")
 
 
 @ws.command(name="get")

@@ -173,6 +173,11 @@ export function useFeature(key: string) {
   return useQuery({ queryKey: ['feature', key], queryFn: () => api.feature(key) })
 }
 
+// A workspace's details and linked issue tree, read afresh from Jira and GitHub
+export function useWorkspaceJira(name: string) {
+  return useQuery({ queryKey: ['workspace-jira', name], queryFn: () => api.workspaceJira(name) })
+}
+
 export const peopleKey = ['people'] as const
 
 // The people in people.dir/details.yml, read afresh from the file

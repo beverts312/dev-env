@@ -196,3 +196,35 @@ def test_git_state_reads_branch_counts_and_changed_files(monkeypatch):
     answers["status"] = {"detached": True}
     answers["diff"] = {}
     assert cmux.git_state("cmux", "/w/api") == {"branch": "", "ahead": 0, "behind": 0, "changed": 0}
+
+
+def test_new_workspace_opens_several_browser_tabs_in_one_pane(fake_cmux):
+    calls, _ = fake_cmux
+    layout = {
+        "direction": "horizontal",
+        "children": [
+            {"pane": {"surfaces": [{"type": "terminal", "name": "claude"}]}},
+            {"pane": {"surfaces": [
+                {"type": "browser", "name": "a", "url": "https://a.test"},
+                {"type": "browser", "name": "b", "url": "https://b.test"},
+            ]}},
+        ],
+    }
+    cmux.new_workspace("cmux", "proj", "/work", layout=layout)
+    assert [w for w in words(calls) if w[:3] == ["tab", "create", "browser"]] == [
+        ["tab", "create", "browser", "--url", "https://a.test", "--pane", "pane_3", "--name", "a"],
+        ["tab", "create", "browser", "--url", "https://b.test", "--pane", "pane_3", "--name", "b"],
+    ]
+
+
+def test_is_checkout_tells_a_repo_from_a_broken_worktree(tmp_path):
+    import subprocess
+
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    subprocess.run(["git", "init", "-q", str(repo)], check=True)
+    broken = tmp_path / "broken"
+    broken.mkdir()
+    (broken / ".git").write_text(f"gitdir: {tmp_path}/gone/.git/worktrees/broken\n")
+    assert cmux.is_checkout(str(repo))
+    assert not cmux.is_checkout(str(broken))

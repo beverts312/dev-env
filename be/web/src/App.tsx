@@ -13,6 +13,7 @@ import { Reviews } from '@/pages/Reviews'
 import { SkillPage } from '@/pages/SkillPage'
 import { Usage } from '@/pages/Usage'
 import { Home } from '@/pages/Home'
+import { WorkspacePage } from '@/pages/WorkspacePage'
 import { Workspaces } from '@/pages/Workspaces'
 
 export default function App() {
@@ -26,6 +27,7 @@ export default function App() {
           <Route path="prs" element={<MyPrs />} />
           <Route path="reviews" element={<Reviews />} />
           <Route path="workspaces" element={<Workspaces />} />
+          <Route path="workspaces/:name" element={<WorkspacePage />} />
           <Route path="people" element={<People />} />
           <Route path="people/:key" element={<Person />} />
           <Route path="mail" element={<Mail />} />

@@ -11,6 +11,7 @@ from be.commands.ws import (
     choose,
     create_workspace,
     issue_workspaces,
+    linked_issues,
     open_root,
     prompt_create,
     read_manifest,
@@ -53,7 +54,7 @@ def hidden_note(hidden: int) -> str:
 def issue_workspace(issue: dict, parent: str | None) -> Path | None:
     """The workspace named after or linked to the issue's key, else its parent's key."""
     entries = {entry.name: entry for entry in workspace_entries(parent)}
-    found = issue_workspaces([(name, read_manifest(entry).get("issues")) for name, entry in entries.items()])
+    found = issue_workspaces([(name, linked_issues(read_manifest(entry))) for name, entry in entries.items()])
     for key in (issue["key"], issue.get("parent")):
         if key and key.upper() in found:
             return entries[found[key.upper()]]

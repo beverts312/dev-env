@@ -102,6 +102,13 @@ def first_leaf(node: dict) -> dict:
     return surface_of(node)
 
 
+def leaf_surfaces(node: dict) -> list[dict]:
+    """Every surface of the leaf at the top left of a layout tree."""
+    while "children" in node:
+        node = node["children"][0]
+    return node["pane"]["surfaces"]
+
+
 def shell_line(surface: dict, default_cwd: str | None) -> str | None:
     """What to type into a new terminal for surface: cd to its cwd, then its command."""
     parts = []
@@ -113,8 +120,9 @@ def shell_line(surface: dict, default_cwd: str | None) -> str | None:
     return " && ".join(parts) or None
 
 
-def fill_pane(cmux: str, created: dict, surface: dict, default_cwd: str | None) -> None:
-    """Make the new pane in `created` (a split or create result) show surface."""
+def fill_pane(cmux: str, created: dict, surface: dict, default_cwd: str | None, more: list[dict] = ()) -> None:
+    """Make the new pane in `created` (a split or create result) show surface, then a browser
+    tab for each of more."""
     tab = created["tab_id"]
     if surface.get("type") == "browser":
         run_json(
@@ -124,6 +132,12 @@ def fill_pane(cmux: str, created: dict, surface: dict, default_cwd: str | None) 
         )
         # the split came with a terminal; the browser replaces it
         run_json(cmux, ["tab", tab, "close"], "close a cmux tab")
+        for extra in more:
+            run_json(
+                cmux,
+                ["tab", "create", "browser", "--url", extra["url"], "--pane", created["pane_id"], "--name", extra.get("name") or "browser"],
+                "open a browser tab",
+            )
         return
     if surface.get("name"):
         run_json(cmux, ["tab", tab, "rename", surface["name"]], "rename a cmux tab")
@@ -143,7 +157,8 @@ def build_tree(cmux: str, node: dict, pane: str, default_cwd: str | None, focus:
     panes = [pane]
     for child in node["children"][1:]:
         created = run_json(cmux, ["pane", panes[-1], "split", direction], "split a cmux pane")
-        fill_pane(cmux, created, first_leaf(child), default_cwd)
+        surfaces = leaf_surfaces(child)
+        fill_pane(cmux, created, surfaces[0], default_cwd, surfaces[1:])
         panes.append(created["pane_id"])
     for child, child_pane in zip(node["children"], panes):
         build_tree(cmux, child, child_pane, default_cwd, focus)
@@ -269,6 +284,13 @@ def agent_states(cmux: str) -> dict[str, dict]:
         if name:
             states[name] = {"state": "needs-you", "reason": item.get("reason")}
     return states
+
+
+def is_checkout(path: str) -> bool:
+    """Whether git can read the checkout at path. A worktree whose repository was deleted has a .git
+    file but isn't one, and cmux would answer it with an error on every poll."""
+    result = subprocess.run(["git", "-C", path, "rev-parse", "--git-dir"], capture_output=True, text=True)
+    return result.returncode == 0
 
 
 def git_state(cmux: str, path: str) -> dict:

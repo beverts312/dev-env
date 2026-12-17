@@ -43,10 +43,13 @@ def test_ws_open_starts_claude_in_main_pane(tmp_path, monkeypatch):
     result = CliRunner().invoke(cli, ["ws", "open", "proj", "--dir", str(tmp_path)])
     assert result.exit_code == 0, result.output
     payload = calls[0]["layout"]
-    claude = payload["children"][0]["pane"]["surfaces"][0]
+    top, bottom = payload["children"]
+    claude = top["children"][0]["pane"]["surfaces"][0]
     assert claude["command"] == "claude --model claude-opus-5-5"
     assert claude["cwd"] == str(workspace.resolve())
-    assert "command" not in payload["children"][1]["pane"]["surfaces"][0]
+    page = top["children"][1]["pane"]["surfaces"]
+    assert [(s["type"], s["url"].endswith("/workspaces/proj")) for s in page] == [("browser", True)]
+    assert "command" not in bottom["pane"]["surfaces"][0]
 
 
 def test_pr_review_opens_pr_in_browser_pane(tmp_path, monkeypatch):
@@ -777,7 +780,7 @@ def test_ws_edit_needs_org_before_changing_anything(tmp_path, monkeypatch):
 
 
 
-def test_ws_open_builds_the_layout_from_the_checkouts(tmp_path, monkeypatch):
+def test_ws_open_builds_claude_over_a_root_shell(tmp_path, monkeypatch):
     root = tmp_path / "proj"
     (root / "api" / ".git").mkdir(parents=True)
     calls = []
@@ -785,7 +788,7 @@ def test_ws_open_builds_the_layout_from_the_checkouts(tmp_path, monkeypatch):
     monkeypatch.setattr(cmux, "new_workspace", lambda binary, name, cwd, **kw: calls.append({"name": name, "cwd": cwd, **kw}) or "ws_1")
     result = CliRunner().invoke(cli, ["ws", "open", "proj", "--dir", str(tmp_path)])
     assert result.exit_code == 0, result.output
-    assert [s["name"] for s in ws.terminal_surfaces(calls[0]["layout"])] == ["claude", "api"]
+    assert [s["name"] for s in ws.terminal_surfaces(calls[0]["layout"])] == ["claude", "shell"]
 
 
 def test_ws_sync_sets_task_status_from_jira(tmp_path, monkeypatch):

@@ -44,22 +44,30 @@ def test_workspace_root_unset_parent_is_cwd(tmp_path, monkeypatch):
     assert ws.workspace_root("proj", None) == (tmp_path / "proj").resolve()
 
 
-def test_pane_name_dedupes():
-    used: set[str] = set()
-    assert [ws.pane_name("a", used) for _ in range(3)] == ["a", "a-2", "a-3"]
-
-
 def test_claude_command_quotes():
     cmd = ws.claude_command([Path("/tmp/with space")], "m")
     assert cmd == "claude --model m --add-dir '/tmp/with space'"
 
 
-@pytest.mark.skipif(not ORIGINAL.exists(), reason="original script not present")
-def test_layout_matches_original(tmp_path):
-    original = load_original()
-    extra = [tmp_path / "notes", tmp_path / "other" / "notes"]
-    args = (tmp_path, ["api", "web"], extra, "claude-opus-5-5")
-    assert json.dumps(ws.build_layout(*args)) == json.dumps(original.build_layout(*args))
+def surfaces(node):
+    return node["pane"]["surfaces"]
+
+
+def test_layout_has_claude_links_and_a_shell(tmp_path):
+    layout = ws.build_layout(tmp_path, [], "m", [("workspace", "http://be/workspaces/p")])
+    top, bottom = layout["children"]
+    assert layout["direction"] == "vertical"
+    assert surfaces(bottom)[0]["cwd"] == str(tmp_path)
+    left, right = top["children"]
+    assert surfaces(left)[0]["command"] == "claude --model m"
+    assert [(s["type"], s["url"]) for s in surfaces(right)] == [
+        ("browser", "http://be/workspaces/p"),
+    ]
+
+
+def test_layout_without_links_gives_claude_the_top(tmp_path):
+    top, _ = ws.build_layout(tmp_path, [])["children"]
+    assert surfaces(top)[0]["name"] == "claude"
 
 
 def test_start_work_opens_plan_mode_pane(tmp_path, monkeypatch):
@@ -141,3 +149,34 @@ def test_mail_action_opens_claude_on_the_email(tmp_path, monkeypatch):
     ((name, _, kw),) = created
     assert name == "mail: Budget"
     assert kw["command"] == f"claude --model opus --add-dir {tmp_path / 'mail'} -- 'Summarize this.\n\nEmail: @{email}'"
+
+
+def test_set_issues_keeps_one_primary_and_dedupes(tmp_path, monkeypatch):
+    monkeypatch.setattr(ws, "refresh_issue_name", lambda root: None)
+    monkeypatch.setattr(ws, "issue_key", lambda name: None)
+    ws.write_manifest(tmp_path, "", [], "Old name")
+    ws.set_issues(tmp_path, "acme-1", ["ACME-2", "acme-1", "acme-2", ""])
+    manifest = ws.read_manifest(tmp_path)
+    assert manifest["primary_issue"] == "ACME-1" and manifest["issues"] == ["ACME-2"]
+    assert "issue_name" not in manifest
+    assert ws.linked_issues(manifest) == ["ACME-1", "ACME-2"]
+
+
+def test_link_primary_demotes_the_old_one(tmp_path, monkeypatch):
+    monkeypatch.setattr(ws, "refresh_issue_name", lambda root: None)
+    monkeypatch.setattr(ws, "issue_key", lambda name: "ACME-1")
+    ws.link_issue(tmp_path, "ACME-2")
+    ws.link_issue(tmp_path, "ACME-3", primary=True)
+    manifest = ws.read_manifest(tmp_path)
+    assert manifest["primary_issue"] == "ACME-3"
+    assert manifest["issues"] == ["ACME-1", "ACME-2"]
+    ws.unlink_issue(tmp_path, "ACME-3")
+    manifest = ws.read_manifest(tmp_path)
+    assert "primary_issue" not in manifest and manifest["issues"] == ["ACME-1", "ACME-2"]
+
+
+def test_workspace_links_open_the_workspace_page(tmp_path, monkeypatch):
+    from be import config
+
+    monkeypatch.setattr(config, "resolve", lambda name: ("http://be/", "default"))
+    assert ws.workspace_links(tmp_path / "my proj") == [("workspace", "http://be/workspaces/my%20proj")]

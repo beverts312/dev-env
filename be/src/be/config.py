@@ -71,6 +71,7 @@ SETTINGS = {
             "VS Code workspace file the server's configs button opens (default: <notes.dir>/workspaces/configs.code-workspace)",
         ),
         Setting("claude.model", "BE_CLAUDE_MODEL", "Model passed as claude --model", "claude-opus-5-5"),
+        Setting("be.url", "BE_URL", "Where `be server` is reached, for the links new workspaces open", "http://127.0.0.1:8765"),
         Setting("cmux.bin", "BE_CMUX_BIN", "Path to the cmux binary"),
         Setting(
             "cmux.window",

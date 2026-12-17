@@ -43,6 +43,8 @@ describe('WorkspaceTable', () => {
         repos: 'acme/web',
         extra_dirs: '',
         description: '',
+        primary_issue: '',
+        issues: [],
       }),
     )
   })

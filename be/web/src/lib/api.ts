@@ -54,6 +54,9 @@ export type Workspace = {
   repos: string[]
   extra_dirs: string[]
   issue_name?: string
+  // set when the primary issue isn't the one the workspace is named for
+  primary_issue?: string
+  // the secondary issues
   issues?: string[]
 }
 
@@ -102,6 +105,17 @@ export type FeatureData = {
   key: string
   rows: Issue[] | null
   error: string | null
+  projects?: { key: string; note: string }[]
+  statuses?: string[]
+}
+
+// A workspace's page: its details, and its linked issues as a tree with the open PRs you authored on them;
+// rows is null with error when Jira couldn't be read, and pr_error says why your PRs are missing
+export type WorkspaceJira = {
+  workspace: Workspace
+  rows: Issue[] | null
+  error: string | null
+  pr_error: string | null
   projects?: { key: string; note: string }[]
   statuses?: string[]
 }
@@ -357,14 +371,20 @@ export const api = {
   startWork: (name: string, key: string) =>
     request<Done>('POST', `/workspaces/${segment(name)}/start`, { key }),
   deleteWorkspace: (name: string) => request<Done>('DELETE', `/workspaces/${segment(name)}`),
-  editWorkspace: (name: string, fields: { repos: string; extra_dirs: string; description: string }) =>
-    request<Done>('PUT', `/workspaces/${segment(name)}`, fields),
+  editWorkspace: (name: string, fields: {
+    repos: string
+    extra_dirs: string
+    description: string
+    primary_issue: string
+    issues: string[]
+  }) => request<Done>('PUT', `/workspaces/${segment(name)}`, fields),
   workspaceSessions: (name: string) =>
     request<{ sessions: ClaudeSession[] }>('GET', `/workspaces/${segment(name)}/sessions`),
   resumeSession: (name: string, id: string) =>
     request<Done>('POST', `/workspaces/${segment(name)}/sessions/${segment(id)}/resume`),
   deleteSession: (name: string, id: string) =>
     request<Done>('DELETE', `/workspaces/${segment(name)}/sessions/${segment(id)}`),
+  workspaceJira: (name: string) => request<WorkspaceJira>('GET', `/workspaces/${segment(name)}/jira`),
   feature: (key: string) => request<FeatureData>('GET', `/jira/features/${segment(key)}`),
   cloudIssue: (text: string) => request<Done>('POST', '/jira/cloud-issue', { text }),
   config: () => request<ConfigData>('GET', '/config'),

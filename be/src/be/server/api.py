@@ -336,6 +336,8 @@ def workspace_git() -> dict:
         ]
 
         def read(item: tuple[str, str, str]) -> dict | None:
+            if not cmux.is_checkout(item[2]):
+                return None  # e.g. a worktree whose repository is gone
             try:
                 return cmux.git_state(binary, item[2])
             except click.ClickException:
@@ -623,6 +625,9 @@ class EditedWorkspace(BaseModel):
     repos: str = ""
     extra_dirs: str = ""
     description: str = ""
+    # the issues linked to it, saved when given; an empty primary goes back to the one it is named for
+    primary_issue: str | None = None
+    issues: list[str] | None = None
 
 
 @router.put("/workspaces/{name}")
@@ -634,7 +639,17 @@ def edit_workspace(name: str, body: EditedWorkspace, request: Request) -> dict:
         try:
             root = find_workspace(name)
             org, _ = config.resolve("work_org")
+            for key in [body.primary_issue or "", *(body.issues or [])]:
+                if key.strip() and not jira.ISSUE_KEY.fullmatch(key.strip().upper()):
+                    raise HTTPException(400, f"{key!r} is not an issue key")
             done = ws.edit_workspace(root, body.repos.strip(), body.extra_dirs.strip(), body.description.strip(), org)
+            if body.primary_issue is not None or body.issues is not None:
+                manifest = ws.read_manifest(root)
+                ws.set_issues(
+                    root,
+                    manifest.get("primary_issue") if body.primary_issue is None else body.primary_issue,
+                    manifest.get("issues") or [] if body.issues is None else body.issues,
+                )
         except click.ClickException as e:
             log.warning("editing workspace %s failed: %s", name, e.format_message())
             raise ActionFailed(f"{name}: {e.format_message()}") from e
@@ -649,6 +664,28 @@ def edit_workspace(name: str, body: EditedWorkspace, request: Request) -> dict:
         raise ActionFailed(f"{message}; but {'; '.join(done['failed'])}")
     log.info("edited workspace %s", name)
     return {"message": message}
+
+
+@router.get("/workspaces/{name}/jira")
+def workspace_jira(name: str) -> dict:
+    """A workspace's linked issues as a tree, each with its issues underneath and the open PRs you
+    authored on them, plus the workspace's own details; or why they couldn't be read."""
+    valid_name(name)
+    spaces = views.fetch_table("workspaces")
+    row = next((r for r in spaces if r["dir"] == name), None) if isinstance(spaces, list) else None
+    if row is None:
+        raise HTTPException(404, f"no workspace named {name}")
+    out: dict = {"workspace": row, "rows": None, "error": None, "pr_error": None}
+    try:
+        tree = views.workspace_tree(row, spaces)
+    except (jira.JiraError, click.ClickException) as e:
+        message = str(e) if isinstance(e, jira.JiraError) else e.format_message()
+        log.warning("fetching the issues of workspace %s failed: %s", name, message)
+        out["error"] = message
+        return out
+    out["rows"] = tree.pop("issues")
+    out.update(tree)
+    return out
 
 
 @router.get("/workspaces/{name}/sessions")

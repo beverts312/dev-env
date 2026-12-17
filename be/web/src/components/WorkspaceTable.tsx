@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react'
 import { Code, FolderOpen, MessagesSquare, Pencil, RefreshCcwDot, Trash2 } from 'lucide-react'
 
+import { Link } from 'react-router'
+
 import { ConfirmButton } from '@/components/ConfirmButton'
 import { EditWorkspaceDialog } from '@/components/EditWorkspaceDialog'
 import { SessionsDialog } from '@/components/SessionsDialog'
@@ -101,7 +103,11 @@ export function WorkspaceTable() {
                     openWorkspace(w.dir)
                 }}
               >
-                <TableCell className="font-medium">{w.dir}</TableCell>
+                <TableCell className="font-medium">
+                  <Link to={`/workspaces/${encodeURIComponent(w.dir)}`} className="hover:underline" onClick={(e) => e.stopPropagation()}>
+                    {w.dir}
+                  </Link>
+                </TableCell>
                 <TableCell>
                   <AgentCell agent={agents[w.issue_name || w.dir]} />
                 </TableCell>

@@ -1410,12 +1410,45 @@ def test_workspace_git_reads_each_checkout_through_cmux(serve, monkeypatch, tmp_
     assert c.get("/api/workspaces/git").json() == {"git": {}}
     monkeypatch.setattr(cmux, "cmux_ready", lambda binary: True)
 
+    # the fake checkouts aren't real repos; this one is a broken worktree and is never asked about
+    monkeypatch.setattr(cmux, "is_checkout", lambda path: not path.endswith("web"))
+
     def state(binary, path):
-        if path.endswith("web"):
-            raise click.ClickException("could not read")
+        assert not path.endswith("web")
         return {"branch": "main", "ahead": 1, "behind": 0, "changed": 2}
 
     monkeypatch.setattr(cmux, "git_state", state)
     assert c.get("/api/workspaces/git").json() == {
         "git": {"proj": {"api": {"branch": "main", "ahead": 1, "behind": 0, "changed": 2}}}
     }
+
+
+def test_workspace_jira_shows_only_my_prs_on_linked_issues(serve, tmp_path, monkeypatch):
+    from be.commands import pr as pr_cmd
+
+    c, _, _, _ = serve
+    monkeypatch.setenv("JIRA_URL", "https://x.atlassian.net")
+    spaces = tmp_path / "spaces"
+    (spaces / "acme-1-login").mkdir(parents=True)
+    (spaces / "acme-1-login" / "workspace.yml").write_text("primary_issue: ACME-1\nissues:\n- ACME-12\n")
+    config.set_value("ws.dir", str(spaces))
+    asked = []
+    trees = {"ACME-1": dict(ISSUES[0], children=[dict(i) for i in ISSUES[0]["children"]])}
+    trees["ACME-12"] = dict(trees["ACME-1"]["children"][0], children=[])
+    monkeypatch.setattr(jira, "feature_tree", lambda key: asked.append(key) or dict(trees[key]))
+    monkeypatch.setattr(github, "issue_prs", lambda keys, org=None: {"ACME-1": [PRS[1], PRS[0]]})
+    monkeypatch.setattr(pr_cmd, "authored_prs", lambda: [PRS[1]])
+    data = c.get("/api/workspaces/acme-1-login/jira").json()
+    assert data["workspace"]["primary_issue"] == "ACME-1" and data["error"] is None
+    assert data["pr_error"] is None
+    # ACME-12 may sit under ACME-1, so it is not a second root
+    assert [row["key"] for row in data["rows"]] == ["ACME-1"]
+    assert [p["number"] for p in data["rows"][0]["prs"]] == [1234]
+
+
+def test_workspace_jira_unknown_workspace(serve, tmp_path):
+    c, _, _, _ = serve
+    spaces = tmp_path / "spaces"
+    spaces.mkdir()
+    config.set_value("ws.dir", str(spaces))
+    assert c.get("/api/workspaces/nope/jira").status_code == 404
