@@ -6,6 +6,7 @@ import {
   CircleDot,
   Copy,
   FolderOpen,
+  ScrollText,
   Eye,
   EyeOff,
   Gem,
@@ -36,6 +37,7 @@ export function Shortcuts() {
   const notes = useAction(api.openNotes)
   const obsidian = useAction(api.openObsidian)
   const configs = useAction(api.openConfigs)
+  const logs = useAction(api.openLogs)
   const openWorkspace = useAction(api.openWorkspace)
   const workspaces = useTable('workspaces')
   const { pinned } = usePinned()
@@ -69,6 +71,16 @@ export function Shortcuts() {
             onClick={() => setShowActive(!showActive)}
           >
             {showActive ? <Eye /> : <EyeOff />}
+          </Button>
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            className="text-muted-foreground"
+            aria-label="be logs"
+            title="tail be's server log"
+            onClick={() => logs.mutate([])}
+          >
+            <ScrollText />
           </Button>
         </div>
         {tools.map((t) => (

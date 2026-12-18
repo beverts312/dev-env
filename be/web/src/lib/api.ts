@@ -372,6 +372,7 @@ export const api = {
   runShortcut: (name: string) => request<Done>('POST', `/shortcuts/${segment(name)}/run`),
   openUrl: (url: string, tab = false) => request<Done>('POST', '/open-url', { url, tab }),
   openNotes: () => request<Done>('POST', '/notes/vscode'),
+  openLogs: () => request<Done>('POST', '/logs/open'),
   openConfigs: () => request<Done>('POST', '/configs/vscode'),
   openObsidian: () => request<Done>('POST', '/obsidian/open'),
   folders: (root: FolderRoot) => request<{ folders: string[] }>('GET', `/${root}/folders`),

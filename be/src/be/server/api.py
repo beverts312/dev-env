@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import os
+import shlex
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -966,6 +967,25 @@ def run_shortcut(name: str, request: Request) -> dict:
             raise ActionFailed(f"{name}: cmux could not open a workspace") from e
     log.info("ran shortcut %s in %s", name, where)
     return {"message": f"{name}: opened in {where}"}
+
+
+@router.post("/logs/open")
+def open_logs(request: Request) -> dict:
+    """Tail be's server log in the general cmux workspace."""
+    from be.server import log_file
+
+    path = log_file()
+    with state(request).lock:
+        try:
+            where = ws.run_in_general(f"tail -n 200 -F {shlex.quote(str(path))}", str(path.parent))
+        except click.ClickException as e:
+            log.warning("opening logs failed: %s", e.format_message())
+            raise ActionFailed(f"logs: {e.format_message()}") from e
+        except click.exceptions.Exit as e:
+            log.warning("opening logs failed: cmux could not open a workspace")
+            raise ActionFailed("logs: cmux could not open a workspace") from e
+    log.info("tailing logs in %s", where)
+    return {"message": f"logs: tailing {path} in {where}"}
 
 
 @router.get("/jira/features/{key}")
