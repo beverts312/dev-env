@@ -233,3 +233,42 @@ def test_default_type_and_bad_links():
     assert ws.workspace_type({}) == "default"
     with pytest.raises(click.ClickException):
         ws.clean_urls(["ftp://x"])
+
+
+def test_notes_file_is_made_once_and_opens_in_the_right_pane(tmp_path, monkeypatch):
+    monkeypatch.setenv("BE_URL", "http://be")
+    notes = ws.ensure_notes(tmp_path)
+    assert notes == tmp_path / "notes.md" and notes.read_text() == ""
+    notes.write_text("keep")
+    ws.ensure_notes(tmp_path)
+    assert notes.read_text() == "keep"
+    assert ("notes", notes.resolve().as_uri()) in ws.workspace_links(tmp_path)
+
+
+def test_deleting_a_workspace_archives_non_empty_notes(tmp_path, monkeypatch):
+    vault = tmp_path / "vault"
+    monkeypatch.setenv("BE_OBSIDIAN_DIR", str(vault))
+    for name, text in (("a", "hello"), ("b", "  \n")):
+        root = tmp_path / name
+        root.mkdir()
+        (root / "notes.md").write_text(text)
+        ws.remove_workspace(root)
+        assert not root.exists()
+    assert (vault / "archives" / "a.md").read_text() == "hello"
+    assert not (vault / "archives" / "b.md").exists()
+    again = tmp_path / "a"
+    again.mkdir()
+    (again / "notes.md").write_text("two")
+    ws.remove_workspace(again)
+    assert (vault / "archives" / "a-2.md").read_text() == "two"
+
+
+def test_deleting_with_notes_but_no_vault_keeps_the_workspace(tmp_path, monkeypatch):
+    monkeypatch.delenv("BE_OBSIDIAN_DIR", raising=False)
+    monkeypatch.setattr(ws.config, "resolve", lambda key: ("", "default"))
+    root = tmp_path / "a"
+    root.mkdir()
+    (root / "notes.md").write_text("x")
+    with pytest.raises(click.ClickException):
+        ws.remove_workspace(root)
+    assert root.exists()

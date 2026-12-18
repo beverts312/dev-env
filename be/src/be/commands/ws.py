@@ -233,6 +233,7 @@ def open_root(root: Path, model: str | None = None, window: str | None = None) -
     name = cmux_name(root)
     if cmux.focus_existing(binary, name):
         return
+    ensure_notes(root)
     details = workspace_details(root)
     if details["type"] == "web":
         layout = build_web_layout(details.get("left_pane", []), details.get("right_pane", []))
@@ -668,10 +669,23 @@ def notes_dir() -> Path:
     return Path(value or "~/notes").expanduser()
 
 
+NOTES = "notes.md"
+
+
+def ensure_notes(root: Path) -> Path:
+    """Make an empty notes.md at the root of the workspace if it has none; return its path."""
+    notes = root / NOTES
+    if not notes.exists():
+        notes.touch()
+    return notes
+
+
 def workspace_links(root: Path) -> list[tuple[str, str]]:
     """The right pane's tabs, as (name, url) pairs: root's page in the BE UI, then its saved links."""
     base, _ = config.resolve("be.url")
     links = [("workspace", f"{(base or '').rstrip('/')}/workspaces/{urllib.parse.quote(root.name, safe='')}")]
+    if (root / NOTES).is_file():
+        links.append(("notes", (root / NOTES).resolve().as_uri()))
     for url in read_manifest(root).get("urls") or []:
         links.append((urllib.parse.urlsplit(url).netloc or url, url))
     return links
@@ -762,6 +776,7 @@ def create_workspace(
         clean_urls([*left_pane, *right_pane])
         root = workspace_root(work_dir, parent)
         root.mkdir(parents=True, exist_ok=True)
+        ensure_notes(root)
         if issue_name is None:
             issue_name = fetch_issue_name(root.name)
         write_manifest(root, description, [], issue_name, type, left_pane, right_pane)
@@ -775,6 +790,7 @@ def create_workspace(
 
     root = workspace_root(work_dir, parent)
     root.mkdir(parents=True, exist_ok=True)
+    ensure_notes(root)
     if issue_name is None:
         issue_name = fetch_issue_name(root.name)
     write_manifest(root, description, dirs, issue_name)
@@ -961,7 +977,10 @@ ws.add_command(list_workspaces, name="ls")
 def sync_workspaces(parent: str | None) -> None:
     """Show each open workspace's Jira status in cmux's sidebar."""
     binary = cmux.start()
-    done = sync_task_status(binary, workspace_entries(parent))
+    entries = workspace_entries(parent)
+    for entry in entries:
+        ensure_notes(entry)
+    done = sync_task_status(binary, entries)
     for name, status in done.items():
         click.echo(f"{name}: {status}")
     if not done:
@@ -1007,8 +1026,32 @@ def delete(name: str, parent: str | None, dry_run: bool, yes: bool) -> None:
     remove_workspace(root)
 
 
+def archive_notes(root: Path) -> Path | None:
+    """Move root's notes.md, if it has anything in it, to <obsidian.dir>/archives/<name>.md.
+
+    Never overwrites an earlier archive: a taken name gets -2, -3... Returns where it went.
+    """
+    notes = root / NOTES
+    if not notes.is_file() or not notes.read_text(errors="replace").strip():
+        return None
+    vault, _ = config.resolve("obsidian.dir")
+    if not vault:
+        raise click.ClickException(f"{notes} has notes in it but obsidian.dir is not set to archive them in")
+    archives = Path(vault).expanduser() / "archives"
+    archives.mkdir(parents=True, exist_ok=True)
+    target = archives / f"{root.name}.md"
+    n = 2
+    while target.exists():
+        target = archives / f"{root.name}-{n}.md"
+        n += 1
+    shutil.move(str(notes), target)
+    click.echo(f"archived notes to {target}")
+    return target
+
+
 def remove_workspace(root: Path) -> None:
-    """Delete root."""
+    """Delete root, after archiving its notes.md if it is not empty."""
+    archive_notes(root)
     shutil.rmtree(root)
     click.echo(f"deleted {root}")
 

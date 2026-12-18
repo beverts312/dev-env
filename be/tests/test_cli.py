@@ -48,7 +48,9 @@ def test_ws_open_starts_claude_in_main_pane(tmp_path, monkeypatch):
     assert claude["command"] == "claude --model claude-opus-5-5"
     assert claude["cwd"] == str(workspace.resolve())
     page = top["children"][1]["pane"]["surfaces"]
-    assert [(s["type"], s["url"].endswith("/workspaces/proj")) for s in page] == [("browser", True)]
+    assert [(s["type"], s["name"]) for s in page] == [("browser", "workspace"), ("browser", "notes")]
+    assert page[0]["url"].endswith("/workspaces/proj") and page[1]["url"].endswith("/proj/notes.md")
+    assert (workspace / "notes.md").read_text() == ""
     assert "command" not in bottom["pane"]["surfaces"][0]
 
 
