@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Code, FolderOpen, MessagesSquare, Pencil, RefreshCcwDot, Trash2 } from 'lucide-react'
+import { Code, FolderOpen, MessagesSquare, Pencil, Pin, RefreshCcwDot, Trash2 } from 'lucide-react'
 
 import { Link } from 'react-router'
 
@@ -10,7 +10,7 @@ import { SectionState, TableSection } from '@/components/TableSection'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
-import { useAction, useAgents, useGit, useSyncStatus, useTable } from '@/hooks/queries'
+import { useAction, useAgents, useGit, usePinned, useSyncStatus, useTable } from '@/hooks/queries'
 import { api, type AgentState, type GitState, type Workspace } from '@/lib/api'
 
 const AGENT_DOT = { 'needs-you': 'bg-amber-500', working: 'bg-emerald-500 animate-pulse', idle: 'bg-muted-foreground/40' }
@@ -42,6 +42,7 @@ export function WorkspaceTable() {
   const agents = useAgents()
   const git = useGit()
   const open = useAction(api.openWorkspace)
+  const pins = usePinned()
   const sync = useSyncStatus()
   const { mutate: syncQuietly } = sync
   // the page's own syncs: when it loads, and after opening a workspace, which may start one
@@ -131,6 +132,18 @@ export function WorkspaceTable() {
                 </TableCell>
                 <TableCell className="text-xs text-muted-foreground">{w.extra_dirs.join(', ')}</TableCell>
                 <TableCell className="text-right whitespace-nowrap">
+                  <Button
+                    size="xs"
+                    variant={pins.pinned.includes(w.dir) ? 'secondary' : 'outline'}
+                    className="mr-1"
+                    aria-pressed={pins.pinned.includes(w.dir)}
+                    aria-label={`${pins.pinned.includes(w.dir) ? 'unpin' : 'pin'} ${w.dir}`}
+                    title="pin to the dock"
+                    onClick={() => pins.toggle(w.dir)}
+                  >
+                    <Pin />
+                    {pins.pinned.includes(w.dir) ? 'pinned' : 'pin'}
+                  </Button>
                   <Button size="xs" variant="outline" className="mr-1" onClick={() => vscode.mutate([w.dir])}>
                     <Code />
                     vscode

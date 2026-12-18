@@ -14,7 +14,8 @@ const time = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: 'nume
 
 // The right edge of the home page: one day of your Google Calendar, today unless you step to another
 // cmuxLinks opens its links in cmux instead of this browser, for the mini page
-export function CalendarPane({ cmuxLinks = false }: { cmuxLinks?: boolean }) {
+// compact stacks each event's time above its title, for a narrow dock
+export function CalendarPane({ cmuxLinks = false, compact = false }: { cmuxLinks?: boolean; compact?: boolean }) {
   const A = cmuxLinks ? ExtLink : 'a'
   const now = useNow()
   const today = localDay(now)
@@ -94,12 +95,13 @@ export function CalendarPane({ cmuxLinks = false }: { cmuxLinks?: boolean }) {
                     data-current={current || undefined}
                     className={cn(
                       'flex gap-3 px-3 py-2 text-sm',
+                      compact && 'flex-col gap-0.5 px-2',
                       past && 'opacity-50',
                       current && 'bg-primary/10',
                       e.response !== 'accepted' && 'text-muted-foreground',
                     )}
                   >
-                    <span className="w-28 shrink-0 text-xs text-muted-foreground tabular-nums">
+                    <span className={cn('shrink-0 text-xs text-muted-foreground tabular-nums', !compact && 'w-28')}>
                       {time(e.start)} – {time(e.end)}
                     </span>
                     <div className="flex min-w-0 flex-1 items-start gap-1">

@@ -97,6 +97,13 @@ SETTINGS = {
             "or a command after `$ ` to run in a new terminal pane",
             kind="map",
         ),
+        Setting(
+            "shortcut_dirs",
+            "BE_SHORTCUT_DIRS",
+            "Where each command shortcut runs, by its label: a directory, `~` allowed. A command with no entry runs "
+            "in your home directory",
+            kind="map",
+        ),
         Setting("google.client_id", "GOOGLE_CLIENT_ID", "OAuth desktop client ID for `be calendar login`"),
         Setting(
             "google.client_secret",

@@ -1454,6 +1454,15 @@ def test_workspace_jira_unknown_workspace(serve, tmp_path):
     assert c.get("/api/workspaces/nope/jira").status_code == 404
 
 
+def test_pinned_workspaces_persist_on_disk(serve, isolated_config):
+    c, _, _, _ = serve
+    assert c.get("/api/workspaces/pinned").json() == {"dirs": []}
+    resp = c.put("/api/workspaces/pinned", json={"dirs": ["b", "a", "b"]})
+    assert resp.json() == {"dirs": ["b", "a"]}
+    assert json.loads((isolated_config.parent / "pinned.json").read_text()) == ["b", "a"]
+    assert c.get("/api/workspaces/pinned").json() == resp.json()
+
+
 def test_shortcuts_list_links_and_commands(serve):
     c, _, _, _ = serve
     assert c.get("/api/shortcuts").json() == {"shortcuts": [], "error": None}
@@ -1482,6 +1491,20 @@ def test_run_shortcut_opens_a_link_or_runs_a_command(serve, monkeypatch):
     assert c.post("/api/shortcuts/bad/run").status_code == 422
     assert c.post("/api/shortcuts/nope/run").status_code == 404
     assert opened == ["https://example.com/docs"]
+
+
+def test_command_shortcut_runs_in_its_configured_directory(serve, monkeypatch, tmp_path):
+    c, _, _, _ = serve
+    config.set_value("shortcuts.logs", "$ tail -f app.log")
+    config.set_value("shortcuts.gone", "$ ls")
+    config.set_value("shortcut_dirs.logs", str(tmp_path))
+    config.set_value("shortcut_dirs.gone", str(tmp_path / "missing"))
+    ran = []
+    monkeypatch.setattr(ws, "run_in_general", lambda command, cwd: ran.append(cwd) or "general")
+    assert c.post("/api/shortcuts/logs/run").status_code == 200
+    assert ran == [str(tmp_path)]
+    assert c.post("/api/shortcuts/gone/run").status_code == 422
+    assert ran == [str(tmp_path)]
 
 
 def test_run_in_general_adds_a_terminal_pane(monkeypatch):

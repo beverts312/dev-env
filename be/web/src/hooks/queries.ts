@@ -276,6 +276,27 @@ export function useSkillPage(name: string) {
   })
 }
 
+// The workspaces pinned to the dock page, kept by the server on disk
+export function usePinned() {
+  const qc = useQueryClient()
+  const key = ['pinned'] as const
+  const query = useQuery({ queryKey: key, queryFn: api.pinnedWorkspaces })
+  const save = useMutation({
+    mutationFn: (dirs: string[]) => api.setPinnedWorkspaces(dirs),
+    onMutate: (dirs) => qc.setQueryData(key, { dirs }),
+    onSuccess: (data) => qc.setQueryData(key, data),
+    onError: (e) => {
+      toast.error(e.message)
+      void qc.invalidateQueries({ queryKey: key })
+    },
+  })
+  const pinned = query.data?.dirs ?? []
+  return {
+    pinned,
+    toggle: (dir: string) => save.mutate(pinned.includes(dir) ? pinned.filter((d) => d !== dir) : [...pinned, dir]),
+  }
+}
+
 // The shortcuts the dock page shows, from the shortcuts setting
 export function useShortcuts() {
   return useQuery({ queryKey: ['shortcuts'], queryFn: api.shortcuts })

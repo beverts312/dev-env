@@ -17,7 +17,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
-from be import cache, claude_sessions, claude_usage, cmux, config, cursor_usage, gcal, github, gmail, hidden, jira, people, skill_pages, todo
+from be import cache, claude_sessions, claude_usage, cmux, config, cursor_usage, gcal, github, gmail, hidden, jira, people, pinned, skill_pages, todo
 from be.commands import pr, ws
 from be.server import views
 from be.server.views import MINE_BUTTONS, SettingError
@@ -328,6 +328,28 @@ def mine_action(action: str, body: PrRef, request: Request) -> dict:
     if not ok:
         raise ActionFailed(message)
     return {"message": message}
+
+
+class PinnedWorkspaces(BaseModel):
+    dirs: list[str]
+
+
+@router.get("/workspaces/pinned")
+def get_pinned_workspaces() -> dict:
+    """The workspaces pinned to the dock page, by directory name, which are kept in pinned.json."""
+    try:
+        return {"dirs": pinned.load()}
+    except click.ClickException as e:
+        raise ActionFailed(e.format_message()) from e
+
+
+@router.put("/workspaces/pinned")
+def put_pinned_workspaces(body: PinnedWorkspaces) -> dict:
+    """Replace the pinned workspaces."""
+    try:
+        return {"dirs": pinned.save(body.dirs)}
+    except OSError as e:
+        raise ActionFailed(f"could not save pinned workspaces: {e}") from e
 
 
 @router.get("/workspaces/agents")
@@ -826,6 +848,18 @@ def shortcut_list() -> list[dict]:
     return rows
 
 
+def shortcut_dir(name: str) -> str:
+    """The directory a command shortcut runs in: its shortcut_dirs entry, else home."""
+    dirs, _ = config.resolve("shortcut_dirs")
+    chosen = (dirs or {}).get(name, "").strip()
+    if not chosen:
+        return str(Path.home())
+    path = Path(chosen).expanduser()
+    if not path.is_dir():
+        raise click.ClickException(f"{path} is not a directory")
+    return str(path)
+
+
 @router.get("/shortcuts")
 def get_shortcuts() -> dict:
     """The shortcuts the dock page shows."""
@@ -848,7 +882,7 @@ def run_shortcut(name: str, request: Request) -> dict:
                     raise click.ClickException("only http and https links open")
                 where = ws.open_url(found["value"])
             else:
-                where = ws.run_in_general(found["value"], str(Path.home()))
+                where = ws.run_in_general(found["value"], shortcut_dir(name))
         except click.ClickException as e:
             log.warning("shortcut %s failed: %s", name, e.format_message())
             raise ActionFailed(f"{name}: {e.format_message()}") from e
