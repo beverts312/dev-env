@@ -98,10 +98,14 @@ def refresh_due(state: State, tried: dict[str, float], now: float | None = None)
             if wait <= 0 or now - last < wait:
                 continue
             tried[table] = now
+            log.info("refreshing %s (every %gs)", table, wait)
             rows = views.fetch_table(table)
             if isinstance(rows, str):
+                log.warning("refreshing %s failed, keeping its rows: %s", table, rows)
                 continue
+            changed = state.loaded.get(table) != rows
             state.store(table, rows)
+            log.info("refreshed %s: %d rows, %s", table, len(rows), "changed" if changed else "unchanged")
             done.append(table)
     return done
 

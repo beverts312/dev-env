@@ -136,6 +136,10 @@ accepts only `localhost`/`127.0.0.1` Host and Origin headers, to block DNS rebin
 
 What the app fetches from Jira, GitHub, Gmail, Google Calendar and the Claude and Cursor usage pages is saved in a `cache/` folder beside the config file (`~/.be/cache`), so every open window and server shares one fetch. Nothing expires: a page shows what was kept, with its age ("updated 3m ago"), until you press its refresh button. A failed fetch is never saved, so it doesn't replace good data. Changing mail or acting on a PR updates what was kept. The workspaces, todos, people, config, agents and git state are cheap and local, so they're read afresh. To start over, delete the folder.
 
+#### Logs
+
+`be server` logs to the terminal without timestamps, and to `logs/server.log` beside the config file (`~/.be/logs/server.log`) with them. The file rolls over at 5 MB, keeping three older ones. Both get the same lines, at `server.log_level`.
+
 #### Automatic PR refresh
 
 While a page is open, `be server` refetches each PR table on its own interval: `pr.refresh.mine` (your PRs), `pr.refresh.review` (direct review requests) and `pr.refresh.team` (team review requests), in seconds, each 300 by default; `0` turns that table off. The interval counts from when the table was last fetched, so a manual refresh restarts it, and a failed fetch keeps the rows already there and is tried again after one interval. Nothing is fetched while no page is open, and the first page to open catches up. The server tells each open page (the dock's shortcuts page and the main app's sidebar) when a table's rows changed, over server-sent events at `GET /api/events`, and the page rereads that table. Jira isn't refreshed this way yet.

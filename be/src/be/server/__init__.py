@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import logging
+import sys
+from logging.handlers import RotatingFileHandler
+from pathlib import Path
 
 import click
 import uvicorn
@@ -16,6 +19,28 @@ from be.server.app import create_app
 
 # where `pnpm dev` in be/web serves the app, proxying /api to the server
 DEV_URL = "http://localhost:5173"
+
+
+def log_file() -> Path:
+    """Where the server's log goes: logs/server.log in the folder holding the config file."""
+    return config.config_path().parent / "logs" / "server.log"
+
+
+def setup_logging() -> None:
+    """Log to the terminal without timestamps, and to the log file with them."""
+    console = logging.StreamHandler(sys.stdout)
+    console.setFormatter(logging.Formatter("%(levelname)s %(name)s: %(message)s"))
+    handlers: list[logging.Handler] = [console]
+    path = log_file()
+    try:
+        path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        to_file = RotatingFileHandler(path, maxBytes=5_000_000, backupCount=3)
+    except OSError as e:
+        console.handle(logging.makeLogRecord({"levelname": "WARNING", "name": __name__, "msg": f"can't log to {path}: {e}"}))
+    else:
+        to_file.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s"))
+        handlers.append(to_file)
+    logging.basicConfig(handlers=handlers, force=True)
 
 
 @click.command()
@@ -69,7 +94,7 @@ def server(
     In a terminal, press r to rebuild the web app (reload the page after), o to open it, or d to open the dock.
     Ctrl-C stops it.
     """
-    logging.basicConfig(format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    setup_logging()
     # only be's own loggers, so --log-level debug doesn't turn on libraries' debug output
     logging.getLogger("be").setLevel(log_level.upper())
     ctx = click.get_current_context()

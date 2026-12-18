@@ -1560,3 +1560,20 @@ def test_open_dock_reports_a_missing_workspace(monkeypatch, capsys):
     monkeypatch.setattr(keys.cmux, "find_workspace", lambda binary, name: None)
     keys.open_dock("http://x")
     assert "can't open the dock" in capsys.readouterr().err
+
+
+def test_logs_have_timestamps_only_in_the_file(capsys):
+    import logging
+
+    be.server.setup_logging()
+    try:
+        logging.getLogger("be.test").warning("hello")
+        for h in logging.getLogger().handlers:
+            h.flush()
+        assert capsys.readouterr().out.strip() == "WARNING be.test: hello"
+        line = be.server.log_file().read_text().strip()
+        assert line.endswith("WARNING be.test: hello") and line[:4].isdigit() and "-" in line[:10]
+    finally:
+        for h in logging.getLogger().handlers[:]:
+            logging.getLogger().removeHandler(h)
+            h.close()
