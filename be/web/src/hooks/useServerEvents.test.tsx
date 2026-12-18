@@ -9,7 +9,9 @@ class FakeSource {
   onopen: (() => void) | null = null
   onmessage: ((e: { data: string }) => void) | null = null
   closed = false
-  constructor(public url: string) {
+  url: string
+  constructor(url: string) {
+    this.url = url
     FakeSource.last = this
   }
   close() {

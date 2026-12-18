@@ -3,8 +3,11 @@ import { toast } from 'sonner'
 import {
   ChevronDown,
   ChevronRight,
+  CircleDot,
   Copy,
   FolderOpen,
+  Eye,
+  EyeOff,
   Gem,
   Link as LinkIcon,
   NotebookPen,
@@ -20,7 +23,8 @@ import { Age } from '@/components/Age'
 import { ExtLink } from '@/components/ExtLink'
 import { Checkbox } from '@/components/ui/checkbox'
 import { todosKey, useAction, useAgent, useHidden, usePinned, useShortcuts, useTable, useTodos } from '@/hooks/queries'
-import { api, prName, type Pr, type PrTableId } from '@/lib/api'
+import { api, prName, type Issue, type Pr, type PrTableId } from '@/lib/api'
+import { usePersistent } from '@/lib/store'
 import { cn } from '@/lib/utils'
 
 // Your shortcuts as a narrow list of buttons, for a cmux dock (`be dock`) that shows the same
@@ -38,6 +42,10 @@ export function Shortcuts() {
   // pinned workspaces that still exist, in the order pinned
   const existing = new Set(workspaces.data?.rows?.map((w) => w.dir))
   const pinnedShown = pinned.filter((d) => existing.has(d))
+  // workspaces of issues that are in progress, whose buttons the toggle by the + shows or hides
+  const [showActive, setShowActive] = usePersistent('be.dock.active', true)
+  const jira = useTable('jira')
+  const active = showActive ? activeWorkspaces(jira.data?.rows ?? [], existing).filter((a) => !pinnedShown.includes(a.dir)) : []
   const tools = [
     { name: 'notes', icon: <NotebookPen />, open: () => notes.mutate([]) },
     { name: 'obsidian', icon: <Gem />, open: () => obsidian.mutate([]) },
@@ -49,6 +57,17 @@ export function Shortcuts() {
       <div className="grid grid-cols-2 gap-1">
         <div className="col-span-2 flex flex-wrap items-center gap-1">
           <NewSessionMenu />
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            className="text-muted-foreground"
+            aria-label={`${showActive ? 'hide' : 'show'} in-progress workspaces`}
+            aria-pressed={showActive}
+            title={`${showActive ? 'hide' : 'show'} workspaces with in-progress jiras`}
+            onClick={() => setShowActive(!showActive)}
+          >
+            {showActive ? <Eye /> : <EyeOff />}
+          </Button>
         </div>
         {tools.map((t) => (
           <Button
@@ -97,6 +116,25 @@ export function Shortcuts() {
             <span className="hidden min-[140px]:inline">{s.name}</span>
           </Button>
         ))}
+        {active.map(({ dir, keys }) => (
+          <Button
+            key={`active:${dir}`}
+            size="sm"
+            variant="secondary"
+            className="justify-center px-0 min-[140px]:justify-start min-[140px]:px-2.5"
+            title={`open workspace ${dir} (${keys.join(', ')} in progress)`}
+            aria-label={`open in-progress ${dir}`}
+            onClick={() => openWorkspace.mutate([dir])}
+          >
+            <span aria-hidden className="font-semibold uppercase min-[140px]:hidden">
+              {dir.charAt(0)}
+            </span>
+            <span aria-hidden className="hidden min-[140px]:contents">
+              <CircleDot />
+            </span>
+            <span className="hidden min-[140px]:inline">{dir}</span>
+          </Button>
+        ))}
         {pinnedShown.map((dir) => (
           <Button
             key={`pinned:${dir}`}
@@ -128,6 +166,20 @@ export function Shortcuts() {
       </DockSection>
     </div>
   )
+}
+
+// The existing workspaces holding an in-progress issue of yours in the Jira tree, with those issues' keys
+function activeWorkspaces(rows: Issue[], existing: Set<string>) {
+  const found = new Map<string, string[]>()
+  const walk = (issues: Issue[]) => {
+    for (const i of issues) {
+      if (i.mine && i.category === 'indeterminate' && i.workspace && existing.has(i.workspace))
+        found.set(i.workspace, [...(found.get(i.workspace) ?? []), i.key])
+      walk(i.children)
+    }
+  }
+  walk(rows)
+  return [...found].map(([dir, keys]) => ({ dir, keys }))
 }
 
 const DOT: Record<string, string> = {

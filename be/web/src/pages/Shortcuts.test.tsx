@@ -47,4 +47,40 @@ describe('Shortcuts', () => {
     }
     expect(screen.getByRole('button', { name: 'new claude session' })).toBeInTheDocument()
   })
+
+  it('opens workspaces of in-progress issues, and hides them with the toggle', async () => {
+    const issue = (key: string, category: string, workspace: string) => ({
+      key, category, workspace, mine: true, children: [], prs: [],
+    })
+    const calls = mockApi({
+      'GET /shortcuts': { shortcuts: [], error: null },
+      'GET /tables/workspaces': { rows: [{ dir: 'alpha' }, { dir: 'beta' }], error: null },
+      'GET /tables/jira': { rows: [issue('ADC-1', 'indeterminate', 'alpha'), issue('ADC-2', 'new', 'beta')], error: null },
+      'POST /workspaces/alpha/open': { message: 'opened' },
+    })
+    renderApp(<Shortcuts />, '/shortcuts')
+    await userEvent.click(await screen.findByRole('button', { name: 'open in-progress alpha' }))
+    await waitFor(() => expect(calls.some((c) => c.path === '/workspaces/alpha/open')).toBe(true))
+    expect(screen.queryByRole('button', { name: 'open in-progress beta' })).toBeNull()
+    await userEvent.click(screen.getByRole('button', { name: 'hide in-progress workspaces' }))
+    expect(screen.queryByRole('button', { name: 'open in-progress alpha' })).toBeNull()
+  })
+
+  it('does not repeat a pinned workspace among the in-progress ones', async () => {
+    mockApi({
+      'GET /shortcuts': { shortcuts: [], error: null },
+      'GET /workspaces/pinned': { dirs: ['alpha'] },
+      'GET /tables/workspaces': { rows: [{ dir: 'alpha' }, { dir: 'beta' }], error: null },
+      'GET /tables/jira': {
+        rows: ['alpha', 'beta'].map((w) => ({
+          key: w, category: 'indeterminate', workspace: w, mine: true, children: [], prs: [],
+        })),
+        error: null,
+      },
+    })
+    renderApp(<Shortcuts />, '/shortcuts')
+    expect(await screen.findByRole('button', { name: 'open in-progress beta' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'open in-progress alpha' })).toBeNull()
+    expect(screen.getByRole('button', { name: 'open alpha' })).toBeInTheDocument()
+  })
 })
