@@ -4,7 +4,10 @@ import subprocess
 import click
 import pytest
 
-from be import cmux
+from click.testing import CliRunner
+
+from be import cmux, config
+from be.commands import dock
 from be.cmux import focus_existing as real_focus_existing
 
 CREATED = {
@@ -228,3 +231,26 @@ def test_is_checkout_tells_a_repo_from_a_broken_worktree(tmp_path):
     (broken / ".git").write_text(f"gitdir: {tmp_path}/gone/.git/worktrees/broken\n")
     assert cmux.is_checkout(str(repo))
     assert not cmux.is_checkout(str(broken))
+
+
+def test_dock_moves_a_shortcuts_pane_to_the_dock(fake_cmux, monkeypatch):
+    calls, _ = fake_cmux
+    monkeypatch.setattr(cmux, "start", lambda: "cmux")
+    monkeypatch.setattr(cmux, "find_workspace", lambda binary, title: "ws_1")
+    config.set_value("be.url", "http://127.0.0.1:9999/")
+    result = CliRunner().invoke(dock.dock)
+    assert result.exit_code == 0, result.output
+    steps = [[a for a in c[1:] if a != "--json"] for c in calls]
+    assert ["pane", "pane_9", "split", "--right"] in steps
+    assert ["action", "run", "window dock-edge-right"] in steps
+    assert steps[-1][:4] == ["action", "run", "pane move-to-dock", "--target"]
+    browser = next(s for s in steps if s[:3] == ["tab", "create", "browser"])
+    assert browser[browser.index("--url") + 1] == "http://127.0.0.1:9999/shortcuts"
+
+
+def test_dock_hide_toggles_the_dock(fake_cmux, monkeypatch):
+    calls, _ = fake_cmux
+    monkeypatch.setattr(cmux, "start", lambda: "cmux")
+    result = CliRunner().invoke(dock.dock, ["--hide"])
+    assert result.exit_code == 0, result.output
+    assert words(calls) == [["action", "run", "window toggle-dock"]]

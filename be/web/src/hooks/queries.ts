@@ -267,3 +267,8 @@ export function useSkillPage(name: string) {
     refetchInterval: (q) => (q.state.data?.running ? SKILL_RUN_EVERY : false),
   })
 }
+
+// The shortcuts the dock page shows, from the shortcuts setting
+export function useShortcuts() {
+  return useQuery({ queryKey: ['shortcuts'], queryFn: api.shortcuts })
+}

@@ -293,6 +293,18 @@ def open_url(url: str) -> str:
     return LINK_WORKSPACE
 
 
+def run_in_general(command: str, cwd: str) -> str:
+    """Run command in a new terminal pane of the general workspace, and switch to it. Returns the
+    workspace's name."""
+    binary = cmux.start()
+    workspace = cmux.find_workspace(binary, LINK_WORKSPACE)
+    if workspace is None:
+        raise click.ClickException(f"no cmux workspace named {LINK_WORKSPACE} is open")
+    cmux.new_pane(binary, workspace, command, cwd)
+    cmux.show_workspace(binary, workspace)
+    return LINK_WORKSPACE
+
+
 def mail_action(path: Path, prompt: str, name: str, model: str | None = None, window: str | None = None) -> None:
     """Open a cmux workspace running claude on prompt, then the email saved at path, in ws.dir or home."""
     if not model:

@@ -1452,3 +1452,43 @@ def test_workspace_jira_unknown_workspace(serve, tmp_path):
     spaces.mkdir()
     config.set_value("ws.dir", str(spaces))
     assert c.get("/api/workspaces/nope/jira").status_code == 404
+
+
+def test_shortcuts_list_links_and_commands(serve):
+    c, _, _, _ = serve
+    assert c.get("/api/shortcuts").json() == {"shortcuts": [], "error": None}
+    config.set_value("shortcuts.docs", "https://example.com/docs")
+    config.set_value("shortcuts.logs", "$ tail -f app.log")
+    assert c.get("/api/shortcuts").json() == {
+        "shortcuts": [
+            {"name": "docs", "kind": "url", "value": "https://example.com/docs"},
+            {"name": "logs", "kind": "command", "value": "tail -f app.log"},
+        ],
+        "error": None,
+    }
+
+
+def test_run_shortcut_opens_a_link_or_runs_a_command(serve, monkeypatch):
+    c, _, _, _ = serve
+    config.set_value("shortcuts.docs", "https://example.com/docs")
+    config.set_value("shortcuts.logs", "$ tail -f app.log")
+    config.set_value("shortcuts.bad", "file:///etc/passwd")
+    opened, ran = [], []
+    monkeypatch.setattr(ws, "open_url", lambda url: opened.append(url) or "general")
+    monkeypatch.setattr(ws, "run_in_general", lambda command, cwd: ran.append(command) or "general")
+    assert c.post("/api/shortcuts/docs/run").json() == {"message": "docs: opened in general"}
+    assert c.post("/api/shortcuts/logs/run").json() == {"message": "logs: opened in general"}
+    assert opened == ["https://example.com/docs"] and ran == ["tail -f app.log"]
+    assert c.post("/api/shortcuts/bad/run").status_code == 422
+    assert c.post("/api/shortcuts/nope/run").status_code == 404
+    assert opened == ["https://example.com/docs"]
+
+
+def test_run_in_general_adds_a_terminal_pane(monkeypatch):
+    calls = []
+    monkeypatch.setattr(cmux, "start", lambda: "cmux")
+    monkeypatch.setattr(cmux, "find_workspace", lambda binary, title: "ws_2" if title == "general" else None)
+    monkeypatch.setattr(cmux, "new_pane", lambda binary, ws_, command, cwd: calls.append(("pane", ws_, command, cwd)))
+    monkeypatch.setattr(cmux, "show_workspace", lambda binary, ws_: calls.append(("show", ws_)))
+    assert ws.run_in_general("tail -f app.log", "/home/me") == "general"
+    assert calls == [("pane", "ws_2", "tail -f app.log", "/home/me"), ("show", "ws_2")]

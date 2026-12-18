@@ -5,6 +5,7 @@ import { Config } from '@/pages/Config'
 import { Feature } from '@/pages/Feature'
 import { Mail } from '@/pages/Mail'
 import { MyPrs } from '@/pages/MyPrs'
+import { Shortcuts } from '@/pages/Shortcuts'
 import { Mini } from '@/pages/Mini'
 import { NotFound } from '@/pages/NotFound'
 import { People } from '@/pages/People'
@@ -21,6 +22,7 @@ export default function App() {
     <BrowserRouter>
       <Routes>
         <Route path="mini" element={<Mini />} />
+        <Route path="shortcuts" element={<Shortcuts />} />
         <Route element={<Layout />}>
           <Route index element={<Home />} />
           <Route path="jira/:key" element={<Feature />} />

@@ -335,6 +335,8 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
 
 const segment = encodeURIComponent
 
+export type Shortcut = { name: string; kind: 'url' | 'command'; value: string }
+
 export const api = {
   meta: () => request<Meta>('GET', '/meta'),
   table: <T extends TableId>(table: T, refresh = false, part?: 'jira' | 'prs') =>
@@ -352,6 +354,8 @@ export const api = {
   git: () => request<{ git: Record<string, Record<string, GitState>> }>('GET', '/workspaces/git'),
   syncWorkspaces: () => request<Done & { synced: Record<string, string> }>('POST', '/workspaces/sync'),
   openWorkspace: (name: string) => request<Done>('POST', `/workspaces/${segment(name)}/open`),
+  shortcuts: () => request<{ shortcuts: Shortcut[]; error: string | null }>('GET', '/shortcuts'),
+  runShortcut: (name: string) => request<Done>('POST', `/shortcuts/${segment(name)}/run`),
   openUrl: (url: string) => request<Done>('POST', '/open-url', { url }),
   openNotes: () => request<Done>('POST', '/notes/vscode'),
   openConfigs: () => request<Done>('POST', '/configs/vscode'),

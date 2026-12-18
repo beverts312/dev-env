@@ -10,6 +10,7 @@ from be.commands.compare import compare
 from be.commands.config import config_group
 from be.commands.convert import convert
 from be.commands.dns import dns
+from be.commands.dock import dock
 from be.commands.git import git
 from be.commands.jira import jira_group
 from be.commands.kube import kube
@@ -30,6 +31,7 @@ cli.add_command(compare)
 cli.add_command(config_group)
 cli.add_command(convert)
 cli.add_command(dns)
+cli.add_command(dock)
 cli.add_command(git)
 cli.add_command(jira_group)
 cli.add_command(kube)

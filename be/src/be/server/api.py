@@ -780,6 +780,52 @@ def open_url(body: OpenUrl, request: Request) -> dict:
     return {"message": f"opened {name} in cmux"}
 
 
+def shortcut_list() -> list[dict]:
+    """The shortcuts setting as {name, kind, value} rows; kind is url or command."""
+    value, _ = config.resolve("shortcuts")
+    rows = []
+    for name, target in (value or {}).items():
+        target = target.strip()
+        if target.startswith("$"):
+            rows.append({"name": name, "kind": "command", "value": target[1:].strip()})
+        else:
+            rows.append({"name": name, "kind": "url", "value": target})
+    return rows
+
+
+@router.get("/shortcuts")
+def get_shortcuts() -> dict:
+    """The shortcuts the dock page shows."""
+    try:
+        return {"shortcuts": shortcut_list(), "error": None}
+    except click.ClickException as e:
+        return {"shortcuts": [], "error": e.format_message()}
+
+
+@router.post("/shortcuts/{name}/run")
+def run_shortcut(name: str, request: Request) -> dict:
+    """Open a shortcut's link, or run its command, in the general cmux workspace."""
+    found = next((r for r in shortcut_list() if r["name"] == name), None)
+    if found is None:
+        raise HTTPException(404, f"no shortcut named {name}")
+    with state(request).lock:
+        try:
+            if found["kind"] == "url":
+                if urlsplit(found["value"]).scheme not in ("http", "https"):
+                    raise click.ClickException("only http and https links open")
+                where = ws.open_url(found["value"])
+            else:
+                where = ws.run_in_general(found["value"], str(Path.home()))
+        except click.ClickException as e:
+            log.warning("shortcut %s failed: %s", name, e.format_message())
+            raise ActionFailed(f"{name}: {e.format_message()}") from e
+        except click.exceptions.Exit as e:
+            log.warning("shortcut %s failed: cmux could not open a workspace", name)
+            raise ActionFailed(f"{name}: cmux could not open a workspace") from e
+    log.info("ran shortcut %s in %s", name, where)
+    return {"message": f"{name}: opened in {where}"}
+
+
 @router.get("/jira/features/{key}")
 def get_feature(key: str) -> dict:
     """A feature's tree, everything under it whether done or not, with their open PRs, or why it couldn't be read."""
