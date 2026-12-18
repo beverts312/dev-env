@@ -50,8 +50,8 @@ export function EditWorkspaceDialog({ workspace, onClose }: { workspace: Workspa
 
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
-      <DialogContent>
-        <form onSubmit={submit} className="grid gap-4">
+      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto">
+        <form onSubmit={submit} className="grid min-w-0 gap-4">
           <DialogHeader>
             <DialogTitle>
               Edit <span className="font-mono">{workspace.dir}</span>
@@ -59,7 +59,7 @@ export function EditWorkspaceDialog({ workspace, onClose }: { workspace: Workspa
             {workspace.issue_name && <DialogDescription className="line-clamp-2">{workspace.issue_name}</DialogDescription>}
           </DialogHeader>
 
-          <div className="grid gap-3">
+          <div className="grid min-w-0 gap-3">
             {web ? (
               <>
                 <Field label="left pane">
@@ -103,7 +103,7 @@ export function EditWorkspaceDialog({ workspace, onClose }: { workspace: Workspa
           </div>
 
           {panesChange && (
-            <div className="grid gap-1 text-sm">
+            <div className="grid min-w-0 gap-1 text-sm break-words">
               {added.length > 0 && <p>Clones {added.join(', ')} into the workspace.</p>}
               {removed.length > 0 && (
                 <p className="text-destructive">
