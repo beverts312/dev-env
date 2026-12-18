@@ -707,6 +707,8 @@ class EditedWorkspace(BaseModel):
     issues: list[str] | None = None
     # the links it opens as extra browser tabs, saved when given
     urls: list[str] | None = None
+    # what the dock calls it, saved when given; empty clears it
+    short_name: str | None = None
     # a web workspace's tabs in each pane, saved when given
     left_pane: list[str] | None = None
     right_pane: list[str] | None = None
@@ -729,6 +731,8 @@ def edit_workspace(name: str, body: EditedWorkspace, request: Request) -> dict:
                 ws.set_urls(root, body.urls)
             if body.left_pane is not None or body.right_pane is not None:
                 ws.set_panes(root, body.left_pane, body.right_pane)
+            if body.short_name is not None:
+                ws.set_short_name(root, body.short_name)
             done = ws.edit_workspace(root, body.repos.strip(), body.extra_dirs.strip(), body.description.strip(), org)
             if body.primary_issue is not None or body.issues is not None:
                 manifest = ws.read_manifest(root)

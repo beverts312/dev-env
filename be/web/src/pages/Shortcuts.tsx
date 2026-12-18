@@ -42,6 +42,8 @@ export function Shortcuts() {
   // pinned workspaces that still exist, in the order pinned
   const existing = new Set(workspaces.data?.rows?.map((w) => w.dir))
   const pinnedShown = pinned.filter((d) => existing.has(d))
+  // what the dock calls a workspace: its short name, if set
+  const label = (dir: string) => workspaces.data?.rows?.find((w) => w.dir === dir)?.short_name || dir
   // workspaces of issues that are in progress, whose buttons the toggle by the + shows or hides
   const [showActive, setShowActive] = usePersistent('be.dock.active', true)
   const jira = useTable('jira')
@@ -127,12 +129,12 @@ export function Shortcuts() {
             onClick={() => openWorkspace.mutate([dir])}
           >
             <span aria-hidden className="font-semibold uppercase min-[140px]:hidden">
-              {dir.charAt(0)}
+              {label(dir).charAt(0)}
             </span>
             <span aria-hidden className="hidden min-[140px]:contents">
               <CircleDot />
             </span>
-            <span className="hidden min-[140px]:inline">{dir}</span>
+            <span className="hidden min-[140px]:inline">{label(dir)}</span>
           </Button>
         ))}
         {pinnedShown.map((dir) => (
@@ -146,12 +148,12 @@ export function Shortcuts() {
             onClick={() => openWorkspace.mutate([dir])}
           >
             <span aria-hidden className="font-semibold uppercase min-[140px]:hidden">
-              {dir.charAt(0)}
+              {label(dir).charAt(0)}
             </span>
             <span aria-hidden className="hidden min-[140px]:contents">
               <FolderOpen />
             </span>
-            <span className="hidden min-[140px]:inline">{dir}</span>
+            <span className="hidden min-[140px]:inline">{label(dir)}</span>
           </Button>
         ))}
       </div>

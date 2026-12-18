@@ -83,4 +83,17 @@ describe('Shortcuts', () => {
     expect(screen.queryByRole('button', { name: 'open in-progress alpha' })).toBeNull()
     expect(screen.getByRole('button', { name: 'open alpha' })).toBeInTheDocument()
   })
+
+  it('shows a workspace\'s short name in the dock when set', async () => {
+    mockApi({
+      'GET /shortcuts': { shortcuts: [], error: null },
+      'GET /workspaces/pinned': { dirs: ['alpha'] },
+      'GET /tables/workspaces': { rows: [{ dir: 'alpha', short_name: 'al' }], error: null },
+      'GET /tables/jira': { rows: [], error: null },
+    })
+    renderApp(<Shortcuts />, '/shortcuts')
+    const button = await screen.findByRole('button', { name: 'open alpha' })
+    await waitFor(() => expect(button).toHaveTextContent('al'))
+    expect(button).not.toHaveTextContent('alpha')
+  })
 })

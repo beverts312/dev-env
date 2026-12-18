@@ -386,6 +386,8 @@ def workspace_details(root: Path) -> dict:
             details[pane] = manifest[pane]
     if manifest.get("issue_name"):
         details["issue_name"] = manifest["issue_name"]
+    if manifest.get("short_name"):
+        details["short_name"] = manifest["short_name"]
     if manifest.get("primary_issue"):
         details["primary_issue"] = manifest["primary_issue"]
     if manifest.get("issues"):
@@ -448,6 +450,17 @@ def clean_urls(urls: list[str]) -> list[str]:
         if url not in clean:
             clean.append(url)
     return clean
+
+
+def set_short_name(root: Path, short_name: str) -> None:
+    """Save the short name the dock shows for the workspace; an empty one clears it."""
+    manifest = read_manifest(root) or {"name": root.name}
+    short_name = short_name.strip()
+    if short_name:
+        manifest["short_name"] = short_name
+    else:
+        manifest.pop("short_name", None)
+    (root / MANIFEST).write_text(yaml.safe_dump(manifest, sort_keys=False))
 
 
 def set_urls(root: Path, urls: list[str]) -> None:

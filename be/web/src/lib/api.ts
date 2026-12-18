@@ -58,6 +58,8 @@ export type Workspace = {
   left_pane?: string[]
   right_pane?: string[]
   issue_name?: string
+  // what the dock calls it, when set
+  short_name?: string
   // set when the primary issue isn't the one the workspace is named for
   primary_issue?: string
   // the secondary issues
@@ -398,6 +400,7 @@ export const api = {
     primary_issue: string
     issues: string[]
     urls: string[]
+    short_name?: string
     left_pane?: string[]
     right_pane?: string[]
   }) => request<Done>('PUT', `/workspaces/${segment(name)}`, fields),
