@@ -21,16 +21,16 @@ const pr = (fields: Partial<Pr>): Pr => ({
   ...fields,
 })
 
-const table = (table: string, rows: unknown[]) => ({ table, rows, error: null })
+const table = (table: string, rows: unknown[] | null) => ({ table, rows, error: null })
 
 const WORKSPACE: Workspace = { dir: '/ws/proj', name: 'proj', description: 'the project', repos: ['api'], extra_dirs: [] }
 
 describe('Mini', () => {
   it('lists direct and team review requests, hiding Renovate, and starts a review', async () => {
     const calls = mockApi({
-      'GET /tables/review': table('review', []),
+      'GET /tables/review': table('review', null),
       'GET /tables/review?refresh=true': table('review', [pr({ title: 'Fix login' }), pr({ number: 2, title: 'bump deps', renovate: true })]),
-      'GET /tables/team': table('team', []),
+      'GET /tables/team': table('team', null),
       'GET /tables/team?refresh=true': table('team', [pr({ number: 3, repo: 'web', title: 'New header' })]),
       'GET /meta': { agent: 'claude', agents: ['claude'], config_path: '', pages: [] },
       'POST /prs/review': { message: 'review started' },
@@ -48,7 +48,7 @@ describe('Mini', () => {
 
   it("shows my PRs with their actions on the My PRs tab", async () => {
     mockApi({
-      'GET /tables/mine': table('mine', []),
+      'GET /tables/mine': table('mine', null),
       'GET /tables/mine?refresh=true': table('mine', [pr({ title: 'My change', actions: ['ready'] })]),
     })
     renderApp(<Mini />, '/mini?tab=mine')
@@ -87,7 +87,7 @@ describe('Mini day tab', () => {
 
   it('has top bar buttons in the nav that call the server', async () => {
     const calls = mockApi({
-      'GET /tables/review': table('review', []),
+      'GET /tables/review': table('review', null),
       'GET /tables/review?refresh=true': table('review', []),
       'POST /notes/vscode': { message: 'opened notes' },
     })
@@ -100,9 +100,9 @@ describe('Mini day tab', () => {
 describe('Mini author filter', () => {
   it('shows only the picked authors in both review columns', async () => {
     mockApi({
-      'GET /tables/review': table('review', []),
+      'GET /tables/review': table('review', null),
       'GET /tables/review?refresh=true': table('review', [pr({ title: 'From sam', author: 'sam' }), pr({ number: 2, title: 'From kim', author: 'kim' })]),
-      'GET /tables/team': table('team', []),
+      'GET /tables/team': table('team', null),
       'GET /tables/team?refresh=true': table('team', [pr({ number: 3, title: 'Team kim', author: 'kim' }), pr({ number: 4, title: 'Team sam', author: 'sam' })]),
       'GET /meta': { agent: 'claude', agents: ['claude'], config_path: '', pages: [] },
     })
@@ -125,11 +125,11 @@ describe('Mini draft filter', () => {
     localStorage.removeItem('be.mini.draft.reviews')
     localStorage.removeItem('be.mini.draft.mine')
     mockApi({
-      'GET /tables/review': table('review', []),
+      'GET /tables/review': table('review', null),
       'GET /tables/review?refresh=true': table('review', [pr({ title: 'Ready one' }), pr({ number: 2, title: 'Draft one', draft: true })]),
-      'GET /tables/team': table('team', []),
+      'GET /tables/team': table('team', null),
       'GET /tables/team?refresh=true': table('team', []),
-      'GET /tables/mine': table('mine', []),
+      'GET /tables/mine': table('mine', null),
       'GET /tables/mine?refresh=true': table('mine', [pr({ title: 'Mine ready' }), pr({ number: 5, title: 'Mine draft', draft: true })]),
       'GET /meta': { agent: 'claude', agents: ['claude'], config_path: '', pages: [] },
     })
@@ -154,9 +154,9 @@ describe('Mini draft filter', () => {
 describe('Mini links', () => {
   it('opens a PR link in cmux, but leaves a ctrl-click to the browser', async () => {
     const calls = mockApi({
-      'GET /tables/review': table('review', []),
+      'GET /tables/review': table('review', null),
       'GET /tables/review?refresh=true': table('review', [pr({ title: 'Fix login' })]),
-      'GET /tables/team': table('team', []),
+      'GET /tables/team': table('team', null),
       'GET /tables/team?refresh=true': table('team', []),
       'GET /meta': { agent: 'claude', agents: ['claude'], config_path: '', pages: [] },
       'POST /open-url': { message: 'opened link-github.com/org/api/pull/1 in cmux' },

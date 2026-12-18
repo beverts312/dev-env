@@ -94,6 +94,8 @@ export type TableData<T extends TableId = TableId> = {
   // null until a PR table is refreshed
   rows: RowsOf[T][] | null
   error: string | null
+  // seconds since the epoch the rows were fetched, null until a PR table is
+  fetched_at: number | null
   // what an empty PR table says
   empty?: string
   // the Jira tree's filter options
@@ -107,6 +109,7 @@ export type FeatureData = {
   key: string
   rows: Issue[] | null
   error: string | null
+  fetched_at: number
   projects?: { key: string; note: string }[]
   statuses?: string[]
 }
@@ -118,6 +121,7 @@ export type WorkspaceJira = {
   rows: Issue[] | null
   error: string | null
   pr_error: string | null
+  fetched_at: number
   projects?: { key: string; note: string }[]
   statuses?: string[]
 }
@@ -306,7 +310,7 @@ export type MailMessage = {
   html: string
 }
 
-export type MailThreadDetail = { id: string; subject: string; messages: MailMessage[] }
+export type MailThreadDetail = { id: string; subject: string; messages: MailMessage[]; fetched_at: number }
 
 export type MailAction = { key: string; label: string; prompt: string }
 
@@ -391,19 +395,22 @@ export const api = {
     request<Done>('POST', `/workspaces/${segment(name)}/sessions/${segment(id)}/resume`),
   deleteSession: (name: string, id: string) =>
     request<Done>('DELETE', `/workspaces/${segment(name)}/sessions/${segment(id)}`),
-  workspaceJira: (name: string) => request<WorkspaceJira>('GET', `/workspaces/${segment(name)}/jira`),
-  feature: (key: string) => request<FeatureData>('GET', `/jira/features/${segment(key)}`),
+  workspaceJira: (name: string, refresh = false) =>
+    request<WorkspaceJira>('GET', `/workspaces/${segment(name)}/jira${refresh ? '?refresh=true' : ''}`),
+  feature: (key: string, refresh = false) =>
+    request<FeatureData>('GET', `/jira/features/${segment(key)}${refresh ? '?refresh=true' : ''}`),
   cloudIssue: (text: string) => request<Done>('POST', '/jira/cloud-issue', { text }),
   config: () => request<ConfigData>('GET', '/config'),
   setConfig: (key: string, value: string, name = '') =>
     request<Done>('PUT', `/config/${segment(key)}`, { value, name }),
   unsetConfig: (key: string) => request<Done>('DELETE', `/config/${segment(key)}`),
-  claudeUsage: () => request<ClaudeUsage>('GET', '/claude-usage'),
-  cursorUsage: () => request<CursorUsage>('GET', '/cursor-usage'),
-  calendar: (day: string, tz: string) =>
-    request<CalendarDay>('GET', `/calendar?day=${segment(day)}&tz=${segment(tz)}`),
-  mail: (q: string) => request<MailList>('GET', `/mail?q=${segment(q)}`),
-  mailThread: (id: string) => request<MailThreadDetail>('GET', `/mail/${segment(id)}`),
+  claudeUsage: (refresh = false) => request<ClaudeUsage>('GET', `/claude-usage${refresh ? '?refresh=true' : ''}`),
+  cursorUsage: (refresh = false) => request<CursorUsage>('GET', `/cursor-usage${refresh ? '?refresh=true' : ''}`),
+  calendar: (day: string, tz: string, refresh = false) =>
+    request<CalendarDay>('GET', `/calendar?day=${segment(day)}&tz=${segment(tz)}${refresh ? '&refresh=true' : ''}`),
+  mail: (q: string, refresh = false) => request<MailList>('GET', `/mail?q=${segment(q)}${refresh ? '&refresh=true' : ''}`),
+  mailThread: (id: string, refresh = false) =>
+    request<MailThreadDetail>('GET', `/mail/${segment(id)}${refresh ? '?refresh=true' : ''}`),
   mailActions: () => request<{ actions: MailAction[] }>('GET', '/mail/actions'),
   modifyMail: (id: string, labels: { add?: string[]; remove?: string[] }) =>
     request<Done>('POST', `/mail/${segment(id)}/modify`, labels),

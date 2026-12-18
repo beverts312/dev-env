@@ -12,12 +12,10 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { sessionsKey, useAction, useAgent, useClaudeUsage, useCursorUsage, useSessions, useTable } from '@/hooks/queries'
 import { ACTION_LABELS, api, prName, type Limit, type MineAction, type Pr, type Workspace } from '@/lib/api'
+import { Age } from '@/components/Age'
 import { CHECK_STYLES } from '@/lib/filters'
 import { usePersistent } from '@/lib/store'
 import { cn } from '@/lib/utils'
-
-// How often the visible PR table is reread from GitHub
-const PR_EVERY = 3 * 60_000
 
 const TABS = [
   { id: 'reviews', label: 'Reviews' },
@@ -120,17 +118,18 @@ function DraftControl({ pick, onChange }: { pick: DraftPick; onChange: (pick: Dr
   )
 }
 
-// Reread a PR table from GitHub when its tab opens, then every few minutes while it stays open; a PR
-// table isn't fetched until asked
+// A PR table as the server kept it. Only a table never fetched is fetched from GitHub, once; after that it's
+// the refresh button's
 function usePolled(table: 'review' | 'team' | 'mine') {
   const data = useTable(table)
-  const refresh = useRef(data.refresh)
-  refresh.current = data.refresh
+  const first = useRef(true)
+  const empty = data.isSuccess && data.data.rows === null && !data.data.error
   useEffect(() => {
-    refresh.current()
-    const id = setInterval(() => refresh.current(), PR_EVERY)
-    return () => clearInterval(id)
-  }, [])
+    if (empty && first.current) {
+      first.current = false
+      data.refresh()
+    }
+  }, [empty, data])
   return data
 }
 
@@ -210,10 +209,10 @@ function PrColumn({
       <header className="flex h-7 shrink-0 items-center gap-2 border-b px-2">
         <span className="font-medium">{title}</span>
         <span className="text-muted-foreground">{data.data?.rows ? rows.length : ''}</span>
+        <Age at={data.data?.fetched_at} className="ml-auto text-muted-foreground" />
         <Button
           size="icon-xs"
           variant="ghost"
-          className="ml-auto"
           aria-label={`refresh ${title}`}
           onClick={data.refresh}
           disabled={data.refreshing}

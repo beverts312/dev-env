@@ -1,9 +1,25 @@
-import { useMutation, useQuery, useQueryClient, type QueryKey } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient, type QueryKey, type UseQueryOptions } from '@tanstack/react-query'
 import { toast } from 'sonner'
 
 import { api, prName, type AgentState, type GitState, type Done, type FolderRoot, type Pr, type PrViewId, type TableId } from '@/lib/api'
 import { toggleHidden } from '@/lib/filters'
 import { readPersistent, usePersistent, writePersistent } from '@/lib/store'
+
+// A query for data the server keeps on disk until asked for fresh: refresh asks, and the answer replaces
+// what the query holds. Other windows pick it up the next time they read.
+function useKept<T>(options: Pick<UseQueryOptions<T, Error>, 'queryKey' | 'enabled' | 'placeholderData'> & {
+  fetch: (refresh: boolean) => Promise<T>
+}) {
+  const qc = useQueryClient()
+  const { fetch, ...rest } = options
+  const query = useQuery({ ...rest, queryFn: () => fetch(false) })
+  const refresh = useMutation({
+    mutationFn: () => fetch(true),
+    onSuccess: (data) => qc.setQueryData(options.queryKey, data),
+    onError: (e) => toast.error(e.message),
+  })
+  return { ...query, refresh: () => refresh.mutate(), refreshing: refresh.isPending }
+}
 
 export const tableKey = (table: TableId) => ['table', table] as const
 
@@ -168,14 +184,14 @@ export function useTodos(done = false) {
   return useQuery({ queryKey: [...todosKey, done], queryFn: () => api.todos(done) })
 }
 
-// A Jira feature's tree, read afresh from Jira and GitHub
+// A Jira feature's tree from Jira and GitHub, kept until refreshed
 export function useFeature(key: string) {
-  return useQuery({ queryKey: ['feature', key], queryFn: () => api.feature(key) })
+  return useKept({ queryKey: ['feature', key], fetch: (r) => api.feature(key, r) })
 }
 
-// A workspace's details and linked issue tree, read afresh from Jira and GitHub
+// A workspace's details and linked issue tree from Jira and GitHub, kept until refreshed
 export function useWorkspaceJira(name: string) {
-  return useQuery({ queryKey: ['workspace-jira', name], queryFn: () => api.workspaceJira(name) })
+  return useKept({ queryKey: ['workspace-jira', name], fetch: (r) => api.workspaceJira(name, r) })
 }
 
 export const peopleKey = ['people'] as const
@@ -206,48 +222,40 @@ export function useSessions(workspace: string) {
   return useQuery({ queryKey: sessionsKey(workspace), queryFn: () => api.workspaceSessions(workspace) })
 }
 
-// how often plan usage is reread, on the usage page and the reviews page's agent picker
-const USAGE_EVERY = 60_000
-
+// Plan usage, on the usage page and the reviews page's agent picker; kept until refreshed
 export function useClaudeUsage() {
-  return useQuery({ queryKey: ['claude-usage'], queryFn: api.claudeUsage, refetchInterval: USAGE_EVERY })
+  return useKept({ queryKey: ['claude-usage'], fetch: api.claudeUsage })
 }
 
 export function useCursorUsage() {
-  return useQuery({ queryKey: ['cursor-usage'], queryFn: api.cursorUsage, refetchInterval: USAGE_EVERY })
+  return useKept({ queryKey: ['cursor-usage'], fetch: api.cursorUsage })
 }
 
-const CALENDAR_EVERY = 5 * 60_000
-
-// A day's events, in the browser's time zone; today's are reread every few minutes
-export function useCalendar(day: string, today: boolean) {
+// A day's events, in the browser's time zone, kept until refreshed
+export function useCalendar(day: string) {
   const tz = Intl.DateTimeFormat().resolvedOptions().timeZone
-  return useQuery({
+  return useKept({
     queryKey: ['calendar', day, tz],
-    queryFn: () => api.calendar(day, tz),
-    staleTime: CALENDAR_EVERY,
-    refetchInterval: today ? CALENDAR_EVERY : false,
+    fetch: (r) => api.calendar(day, tz, r),
     // keep showing the last day while the next loads
     placeholderData: (prev) => prev,
   })
 }
 
-const MAIL_EVERY = 60_000
 export const mailKey = ['mail']
 
 export function useMail(q: string) {
-  return useQuery({
+  return useKept({
     queryKey: [...mailKey, 'list', q],
-    queryFn: () => api.mail(q),
-    refetchInterval: MAIL_EVERY,
+    fetch: (r) => api.mail(q, r),
     placeholderData: (prev) => prev,
   })
 }
 
 export function useMailThread(id: string | null) {
-  return useQuery({
+  return useKept({
     queryKey: [...mailKey, 'thread', id],
-    queryFn: () => api.mailThread(id!),
+    fetch: (r) => api.mailThread(id!, r),
     enabled: !!id,
   })
 }

@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import { RefreshCw } from 'lucide-react'
-import type { UseQueryResult } from '@tanstack/react-query'
 
+import { Age } from '@/components/Age'
 import { SectionState } from '@/components/TableSection'
 import { Button } from '@/components/ui/button'
 import { UsageBar } from '@/components/UsageBar'
@@ -91,7 +91,7 @@ function Section({
   children,
 }: {
   title: string
-  query: UseQueryResult
+  query: { refresh: () => void; refreshing: boolean }
   fetchedAt?: number
   children: ReactNode
 }) {
@@ -99,17 +99,15 @@ function Section({
     <section aria-label={title} className="space-y-3">
       <div className="flex items-center gap-2">
         <h2 className="text-sm font-semibold">{title}</h2>
-        <span className="ml-auto text-xs text-muted-foreground">
-          {fetchedAt && `updated ${new Date(fetchedAt * 1000).toLocaleTimeString()}`}
-        </span>
+        <Age at={fetchedAt} className="ml-auto text-xs text-muted-foreground" />
         <Button
           variant="ghost"
           size="sm"
           className="text-muted-foreground"
-          onClick={() => query.refetch()}
-          disabled={query.isFetching}
+          onClick={query.refresh}
+          disabled={query.refreshing}
         >
-          <RefreshCw className={cn(query.isFetching && 'animate-spin')} />
+          <RefreshCw className={cn(query.refreshing && 'animate-spin')} />
           refresh
         </Button>
       </div>

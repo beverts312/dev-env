@@ -4,6 +4,7 @@ import { ChevronLeft, ChevronRight, FileText, RefreshCw, Video } from 'lucide-re
 import { ExtLink } from '@/components/ExtLink'
 import { SectionState } from '@/components/TableSection'
 import { Button } from '@/components/ui/button'
+import { Age } from '@/components/Age'
 import { useCalendar } from '@/hooks/queries'
 import type { CalEvent } from '@/lib/api'
 import { addDays, localDay, parseDay } from '@/lib/days'
@@ -18,7 +19,7 @@ export function CalendarPane({ cmuxLinks = false }: { cmuxLinks?: boolean }) {
   const now = useNow()
   const today = localDay(now)
   const [day, setDay] = useState(today)
-  const query = useCalendar(day, day === today)
+  const query = useCalendar(day)
   // the last day's answer stays, faded, while this one loads
   const data = query.data
   const stale = data !== undefined && data.day !== day
@@ -51,16 +52,19 @@ export function CalendarPane({ cmuxLinks = false }: { cmuxLinks?: boolean }) {
             today
           </Button>
         )}
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          aria-label="refresh calendar"
-          className="ml-auto text-muted-foreground"
-          onClick={() => void query.refetch()}
-          disabled={query.isFetching}
-        >
-          <RefreshCw className={cn(query.isFetching && 'animate-spin')} />
-        </Button>
+        <div className="ml-auto flex items-center gap-1">
+          <Age at={data?.fetched_at} />
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-label="refresh calendar"
+            className="text-muted-foreground"
+            onClick={query.refresh}
+            disabled={query.refreshing}
+          >
+            <RefreshCw className={cn(query.refreshing && 'animate-spin')} />
+          </Button>
+        </div>
       </header>
       <div className={cn('border-t transition-opacity', stale && 'opacity-50')}>
         {!data || data.error || !events.length ? (

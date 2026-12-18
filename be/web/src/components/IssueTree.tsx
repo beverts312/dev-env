@@ -42,6 +42,7 @@ export function IssueTree() {
       title="jira issues"
       shown={issues ? count : undefined}
       hidden={total - count}
+      updated={data.data?.fetched_at}
       actions={
         <>
           <Button variant="ghost" size="sm" className="text-muted-foreground" onClick={() => setFiling(true)}>

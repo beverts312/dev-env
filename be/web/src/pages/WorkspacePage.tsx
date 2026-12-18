@@ -134,8 +134,9 @@ export function WorkspacePage() {
         title="linked issues"
         shown={issues ? count : undefined}
         hidden={total - count}
-        onRefresh={() => void data.refetch()}
-        refreshing={data.isFetching}
+        onRefresh={data.refresh}
+        refreshing={data.refreshing}
+        updated={data.data?.fetched_at}
         toolbar={
           issues && (
             <TreeFilters projects={data.data?.projects} statuses={data.data?.statuses} picks={picks} onChange={setPicks} />
@@ -164,7 +165,7 @@ export function WorkspacePage() {
           workspace={workspace}
           onClose={() => {
             setEditing(false)
-            void data.refetch()
+            data.refresh()
           }}
         />
       )}

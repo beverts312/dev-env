@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 import { ChevronDown, RefreshCw } from 'lucide-react'
 
+import { Age } from '@/components/Age'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -16,6 +17,7 @@ export function TableSection({
   hidden = 0,
   onRefresh,
   refreshing = false,
+  updated,
   actions,
   toolbar,
   defaultCollapsed = false,
@@ -27,6 +29,8 @@ export function TableSection({
   hidden?: number
   onRefresh?: () => void
   refreshing?: boolean
+  // seconds since the epoch the rows were fetched, shown as their age
+  updated?: number | null
   actions?: ReactNode
   toolbar?: ReactNode
   defaultCollapsed?: boolean
@@ -56,6 +60,7 @@ export function TableSection({
         {hidden > 0 && <span className="text-xs text-muted-foreground">{hidden} hidden</span>}
         {(actions || onRefresh) && (
           <div className="ml-auto flex items-center gap-1">
+            <Age at={updated} />
             {actions}
             {onRefresh && (
               <Button variant="ghost" size="sm" className="text-muted-foreground" onClick={onRefresh} disabled={refreshing}>

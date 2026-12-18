@@ -13,6 +13,7 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { Input } from '@/components/ui/input'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
+import { Age } from '@/components/Age'
 import { mailKey, useAction, useMail, useMailActions, useMailThread } from '@/hooks/queries'
 import { api, type MailMessage, type MailThread } from '@/lib/api'
 import { usePersistent } from '@/lib/store'
@@ -94,15 +95,16 @@ export function Mail() {
               className="h-7 text-xs"
             />
           </form>
+          <Age at={list.data?.fetched_at} />
           <Button
             variant="ghost"
             size="icon-sm"
             aria-label="refresh mail"
             className="text-muted-foreground"
-            onClick={() => void list.refetch()}
-            disabled={list.isFetching}
+            onClick={list.refresh}
+            disabled={list.refreshing}
           >
-            <RefreshCw className={cn(list.isFetching && 'animate-spin')} />
+            <RefreshCw className={cn(list.refreshing && 'animate-spin')} />
           </Button>
         </header>
         <div className="flex items-center gap-2 px-3 pb-2">

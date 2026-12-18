@@ -25,6 +25,7 @@ type PrSource = {
   empty?: string
   loading?: boolean
   notLoaded?: boolean
+  fetchedAt?: number | null
   refresh: () => void
   refreshing: boolean
 }
@@ -41,6 +42,7 @@ export function PrTable({ table, title }: { table: PrTableId; title: string }) {
     empty: data.data?.empty,
     loading: data.isPending,
     notLoaded: rows === null,
+    fetchedAt: data.data?.fetched_at,
     refresh: data.refresh,
     refreshing: data.refreshing,
   }
@@ -185,6 +187,7 @@ function PrTableView({ table, title, data }: { table: PrViewId; title: string; d
       hidden={rows ? rows.length - shown.length : 0}
       onRefresh={data.refresh}
       refreshing={data.refreshing}
+      updated={data.fetchedAt}
       toolbar={toolbar}
       actions={
         mine && (

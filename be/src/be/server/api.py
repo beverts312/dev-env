@@ -17,7 +17,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
-from be import claude_sessions, claude_usage, cmux, config, cursor_usage, gcal, github, gmail, hidden, jira, people, skill_pages, todo
+from be import cache, claude_sessions, claude_usage, cmux, config, cursor_usage, gcal, github, gmail, hidden, jira, people, skill_pages, todo
 from be.commands import pr, ws
 from be.server import views
 from be.server.views import MINE_BUTTONS, SettingError
@@ -47,6 +47,8 @@ class State:
     cursor_model: str | None = None
     # each PR table is fetched only when refreshed, then kept
     loaded: dict[str, list[dict] | str] = field(default_factory=dict)
+    # when each loaded table was fetched, by anyone: another server or window may have refreshed it since
+    loaded_at: dict[str, float] = field(default_factory=dict)
     lock: threading.RLock = field(default_factory=threading.RLock)
     # each skill page's latest run
     runs: dict[str, skill_pages.Run] = field(default_factory=dict)
@@ -60,9 +62,28 @@ class State:
         chosen = (chosen or "").strip().lower()
         return chosen if chosen in pr.AGENTS else views.review_agent(self.setting("pr.agent", self.agent))
 
+    def sync(self, table: str) -> None:
+        """Take the table from disk when it was fetched since this server last had it."""
+        found = cache.get(f"table:{table}")
+        if found and found["fetched_at"] > self.loaded_at.get(table, 0):
+            self.loaded[table] = found["data"]
+            self.loaded_at[table] = found["fetched_at"]
+
+    def store(self, table: str, rows: list[dict] | str) -> None:
+        """Keep a fetched table, on disk too unless it's an error, so other windows and servers read it."""
+        self.loaded[table] = rows
+        if isinstance(rows, list) and table != "workspaces":
+            self.loaded_at[table] = cache.put(f"table:{table}", rows)["fetched_at"]
+
+    def persist(self, table: str) -> None:
+        """Save a table an action changed in place."""
+        if isinstance(self.loaded.get(table), list):
+            self.store(table, self.loaded[table])
+
     def mine_prs(self) -> list[dict]:
+        self.sync("mine")
         if not isinstance(self.loaded.get("mine"), list):
-            self.loaded["mine"] = views.fetch_table("mine")
+            self.store("mine", views.fetch_table("mine"))
         return self.loaded["mine"] if isinstance(self.loaded["mine"], list) else []
 
     def run_action(self, action: str, repo: str, number: int, bulk: bool = False) -> tuple[bool, str]:
@@ -86,10 +107,12 @@ class State:
         # one is dropped
         if message.startswith("merged"):
             mine.remove(found[0])
+        self.persist("mine")
         return True, message
 
     def approve(self, table: str, repo: str, number: int) -> tuple[bool, str]:
         """Approve a PR in the review or team table, which must be loaded."""
+        self.sync(table)
         rows = self.loaded.get(table)
         found = [p for p in rows if p["repo"] == repo and p["number"] == number] if isinstance(rows, list) else []
         if not found:
@@ -102,6 +125,7 @@ class State:
         log.info("approved %s#%s", repo, number)
         # it no longer waits on your review, so it's dropped rather than refetching the table
         rows.remove(found[0])
+        self.persist(table)
         return True, f"approved {repo}#{number}"
 
 
@@ -146,17 +170,19 @@ def meta(request: Request) -> dict:
 
 @router.get("/tables/{table}")
 def table(table: str, request: Request, refresh: bool = False, part: str = "") -> dict:
-    """The table's rows, or its error. Workspaces are always read afresh; the Jira tree is fetched
-    the first time and on refresh, or with part "jira" or "prs" only that half of it; a PR table only on
-    refresh, so rows is null until then."""
+    """The table's rows, or its error, with fetched_at. Workspaces are always read afresh; the others are kept
+    on disk and fetched only on refresh (the Jira tree also the first time), or with part "jira" or "prs" only
+    that half of the tree; a PR table's rows are null until it is first refreshed."""
     if table not in views.TABLES:
         raise HTTPException(404, f"no table {table}")
     s = state(request)
     with s.lock:
+        if table != "workspaces":
+            s.sync(table)
         if table == "workspaces" or refresh or (table == "jira" and table not in s.loaded):
-            s.loaded[table] = views.fetch_table(table, part, s.loaded.get(table))
+            s.store(table, views.fetch_table(table, part, s.loaded.get(table)))
         found = s.loaded.get(table)
-        out: dict = {"table": table, "rows": None, "error": None}
+        out: dict = {"table": table, "rows": None, "error": None, "fetched_at": s.loaded_at.get(table)}
         if isinstance(found, str):
             out["error"] = found
         elif found is not None:
@@ -672,25 +698,32 @@ def edit_workspace(name: str, body: EditedWorkspace, request: Request) -> dict:
 
 
 @router.get("/workspaces/{name}/jira")
-def workspace_jira(name: str) -> dict:
+def workspace_jira(name: str, refresh: bool = False) -> dict:
     """A workspace's linked issues as a tree, each with its issues underneath and the open PRs you
-    authored on them, plus the workspace's own details; or why they couldn't be read."""
+    authored on them, plus the workspace's own details; or why they couldn't be read. The tree is kept
+    on disk until refresh; the workspace's details are read afresh."""
     valid_name(name)
     spaces = views.fetch_table("workspaces")
     row = next((r for r in spaces if r["dir"] == name), None) if isinstance(spaces, list) else None
     if row is None:
         raise HTTPException(404, f"no workspace named {name}")
-    out: dict = {"workspace": row, "rows": None, "error": None, "pr_error": None}
-    try:
-        tree = views.workspace_tree(row, spaces)
-    except (jira.JiraError, click.ClickException) as e:
-        message = str(e) if isinstance(e, jira.JiraError) else e.format_message()
-        log.warning("fetching the issues of workspace %s failed: %s", name, message)
-        out["error"] = message
+
+    def fetch() -> dict:
+        out: dict = {"rows": None, "error": None, "pr_error": None}
+        try:
+            tree = views.workspace_tree(row, spaces)
+        except (jira.JiraError, click.ClickException) as e:
+            message = str(e) if isinstance(e, jira.JiraError) else e.format_message()
+            log.warning("fetching the issues of workspace %s failed: %s", name, message)
+            out["error"] = message
+            return out
+        out["rows"] = tree.pop("issues")
+        out.update(tree)
         return out
-    out["rows"] = tree.pop("issues")
-    out.update(tree)
-    return out
+
+    # the tree depends on which issues the workspace links, so a change to them is a new key
+    key = f"workspace-jira:{name}:{','.join(views.row_issues(row))}"
+    return {**cache.cached(key, fetch, refresh), "workspace": row}
 
 
 @router.get("/workspaces/{name}/sessions")
@@ -827,22 +860,27 @@ def run_shortcut(name: str, request: Request) -> dict:
 
 
 @router.get("/jira/features/{key}")
-def get_feature(key: str) -> dict:
-    """A feature's tree, everything under it whether done or not, with their open PRs, or why it couldn't be read."""
+def get_feature(key: str, refresh: bool = False) -> dict:
+    """A feature's tree, everything under it whether done or not, with their open PRs, or why it couldn't be
+    read. Kept on disk until refresh."""
     if not jira.ISSUE_KEY.fullmatch(key):
         raise HTTPException(400, f"{key} is not an issue key")
     key = key.upper()
-    out: dict = {"key": key, "rows": None, "error": None}
-    spaces = views.fetch_table("workspaces")
-    try:
-        tree = views.feature_tree(key, spaces if isinstance(spaces, list) else [])
-    except jira.JiraError as e:
-        log.warning("fetching feature %s failed: %s", key, e)
-        out["error"] = str(e)
+
+    def fetch() -> dict:
+        out: dict = {"key": key, "rows": None, "error": None}
+        spaces = views.fetch_table("workspaces")
+        try:
+            tree = views.feature_tree(key, spaces if isinstance(spaces, list) else [])
+        except jira.JiraError as e:
+            log.warning("fetching feature %s failed: %s", key, e)
+            out["error"] = str(e)
+            return out
+        out["rows"] = tree.pop("issues")
+        out.update(tree)
         return out
-    out["rows"] = tree.pop("issues")
-    out.update(tree)
-    return out
+
+    return cache.cached(f"feature:{key}", fetch, refresh)
 
 
 def todo_row(t: dict) -> dict:
@@ -991,55 +1029,72 @@ def get_config(request: Request) -> dict:
 
 
 @router.get("/claude-usage")
-def get_claude_usage() -> dict:
-    """Your Claude plan's limits from `claude /usage`, or why it couldn't be read."""
-    out = {"limits": [], "plan_note": "", "details": "", "raw": "", "error": None, "fetched_at": time.time()}
-    try:
-        out.update(claude_usage.parse(claude_usage.fetch()))
-    except click.ClickException as e:
-        log.warning("reading claude usage failed: %s", e.format_message())
-        out["error"] = e.format_message()
-    return out
+def get_claude_usage(refresh: bool = False) -> dict:
+    """Your Claude plan's limits from `claude /usage`, or why it couldn't be read. Kept on disk until refresh."""
+
+    def fetch() -> dict:
+        out = {"limits": [], "plan_note": "", "details": "", "raw": "", "error": None}
+        try:
+            out.update(claude_usage.parse(claude_usage.fetch()))
+        except click.ClickException as e:
+            log.warning("reading claude usage failed: %s", e.format_message())
+            out["error"] = e.format_message()
+        return out
+
+    return cache.cached("claude-usage", fetch, refresh)
 
 
 @router.get("/cursor-usage")
-def get_cursor_usage() -> dict:
-    """Your Cursor plan's usage this period from Cursor's API, or why it couldn't be read."""
-    out = {"plan": "", "limits": [], "on_demand": None, "message": "", "error": None, "fetched_at": time.time()}
-    try:
-        out.update(cursor_usage.summarize(*cursor_usage.fetch()))
-    except click.ClickException as e:
-        log.warning("reading cursor usage failed: %s", e.format_message())
-        out["error"] = e.format_message()
-    return out
+def get_cursor_usage(refresh: bool = False) -> dict:
+    """Your Cursor plan's usage this period from Cursor's API, or why it couldn't be read. Kept on disk until refresh."""
+
+    def fetch() -> dict:
+        out = {"plan": "", "limits": [], "on_demand": None, "message": "", "error": None}
+        try:
+            out.update(cursor_usage.summarize(*cursor_usage.fetch()))
+        except click.ClickException as e:
+            log.warning("reading cursor usage failed: %s", e.format_message())
+            out["error"] = e.format_message()
+        return out
+
+    return cache.cached("cursor-usage", fetch, refresh)
 
 
 @router.get("/calendar")
-def get_calendar(day: str, tz: str = "UTC") -> dict:
-    """Your events on day (YYYY-MM-DD) in the browser's time zone, or why they couldn't be read."""
+def get_calendar(day: str, tz: str = "UTC", refresh: bool = False) -> dict:
+    """Your events on day (YYYY-MM-DD) in the browser's time zone, or why they couldn't be read. Kept on
+    disk until refresh."""
     try:
         parsed = date.fromisoformat(day)
     except ValueError:
         raise HTTPException(400, f"day must be YYYY-MM-DD, not {day!r}") from None
-    out = {"day": day, "events": [], "error": None, "fetched_at": time.time()}
-    try:
-        out["events"] = gcal.events(parsed, tz)
-    except gcal.CalendarError as e:
-        log.warning("reading the calendar failed: %s", e)
-        out["error"] = str(e)
-    return out
+
+    def fetch() -> dict:
+        out = {"day": day, "events": [], "error": None}
+        try:
+            out["events"] = gcal.events(parsed, tz)
+        except gcal.CalendarError as e:
+            log.warning("reading the calendar failed: %s", e)
+            out["error"] = str(e)
+        return out
+
+    return cache.cached(f"calendar:{day}:{tz}", fetch, refresh)
 
 
 @router.get("/mail")
-def get_mail(q: str = "in:inbox", page: str | None = None) -> dict:
-    """The threads the Gmail query q finds, or why they couldn't be read."""
-    out = {"threads": [], "next_page": None, "error": None, "fetched_at": time.time()}
-    try:
-        out["threads"], out["next_page"] = gmail.list_threads(q, page)
-    except gmail.MailError as e:
-        log.warning("reading mail failed: %s", e)
-        out["error"] = str(e)
-    return out
+def get_mail(q: str = "in:inbox", page: str | None = None, refresh: bool = False) -> dict:
+    """The threads the Gmail query q finds, or why they couldn't be read. Kept on disk until refresh."""
+
+    def fetch() -> dict:
+        out = {"threads": [], "next_page": None, "error": None}
+        try:
+            out["threads"], out["next_page"] = gmail.list_threads(q, page)
+        except gmail.MailError as e:
+            log.warning("reading mail failed: %s", e)
+            out["error"] = str(e)
+        return out
+
+    return cache.cached(f"mail:list:{q}:{page or ''}", fetch, refresh)
 
 
 @router.get("/repos")
@@ -1063,17 +1118,26 @@ def mail_actions() -> dict:
     return {"actions": gmail.ACTIONS}
 
 
-def mail_call(what: str, run):
+def mail_call(what: str, run, changes: bool = False):
+    """run(), turning a mail failure into ActionFailed. A call that changes mail drops the kept lists and
+    threads, so the app's reread finds the change."""
     try:
-        return run()
+        result = run()
+        if changes:
+            cache.drop("mail:")
+        return result
     except gmail.MailError as e:
         log.warning("%s failed: %s", what, e)
         raise ActionFailed(f"{what}: {e}") from e
 
 
 @router.get("/mail/{thread_id}")
-def get_thread(thread_id: str) -> dict:
-    return mail_call("reading the thread", lambda: gmail.get_thread(thread_id))
+def get_thread(thread_id: str, refresh: bool = False) -> dict:
+    return cache.cached(
+        f"mail:thread:{thread_id}",
+        lambda: {**mail_call("reading the thread", lambda: gmail.get_thread(thread_id)), "error": None},
+        refresh,
+    )
 
 
 class Labels(BaseModel):
@@ -1085,7 +1149,7 @@ class Labels(BaseModel):
 def modify_thread(thread_id: str, body: Labels) -> dict:
     if not body.add and not body.remove:
         raise HTTPException(400, "give labels to add or remove")
-    mail_call("changing the thread", lambda: gmail.modify(thread_id, body.add, body.remove))
+    mail_call("changing the thread", lambda: gmail.modify(thread_id, body.add, body.remove), changes=True)
     return {"message": "updated the thread"}
 
 
@@ -1110,6 +1174,7 @@ def trash_threads(body: Threads) -> dict:
     with ThreadPoolExecutor(8) as pool:
         errors = [e for e in pool.map(one, body.ids) if e]
     done = len(body.ids) - len(errors)
+    cache.drop("mail:")
     if errors:
         raise ActionFailed(f"moved {done} of {len(body.ids)} threads to Trash; {errors[0]}")
     return {"message": f"moved {done} thread{'' if done == 1 else 's'} to Trash"}
@@ -1117,7 +1182,7 @@ def trash_threads(body: Threads) -> dict:
 
 @router.post("/mail/{thread_id}/trash")
 def trash_thread(thread_id: str) -> dict:
-    mail_call("deleting the thread", lambda: gmail.trash(thread_id))
+    mail_call("deleting the thread", lambda: gmail.trash(thread_id), changes=True)
     return {"message": "moved the thread to Trash"}
 
 

@@ -7,7 +7,7 @@ from fastapi.testclient import TestClient
 import pytest
 
 import be.server
-from be import claude_sessions, cmux, config, github, jira, skill_pages
+from be import claude_sessions, claude_usage, cmux, config, github, jira, skill_pages
 from be.commands import pr, ws
 from be.server import api, app, views
 
@@ -992,7 +992,7 @@ def test_claude_usage(serve, monkeypatch):
         raise click.ClickException("claude is not installed or not on PATH")
 
     monkeypatch.setattr(claude_usage, "fetch", fail)
-    data = c.get("/api/claude-usage").json()
+    data = c.get("/api/claude-usage?refresh=true").json()
     assert data == {**data, "limits": [], "error": "claude is not installed or not on PATH"}
 
 
@@ -1012,7 +1012,7 @@ def test_cursor_usage(serve, monkeypatch):
         raise click.ClickException(cursor_usage.LOGIN)
 
     monkeypatch.setattr(cursor_usage, "fetch", fail)
-    data = c.get("/api/cursor-usage").json()
+    data = c.get("/api/cursor-usage?refresh=true").json()
     assert data == {**data, "limits": [], "error": cursor_usage.LOGIN}
 
 

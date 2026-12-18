@@ -17,7 +17,7 @@ export function Feature() {
   const { key = '' } = useParams()
   const data = useFeature(key)
   const [picks, setPicks] = useTreePicks('feature')
-  const refresh = () => void data.refetch()
+  const refresh = data.refresh
 
   const issues = data.data?.rows ?? null
   const feature = issues?.[0]
@@ -61,7 +61,8 @@ export function Feature() {
           shown={issues ? count : undefined}
           hidden={total - count}
           onRefresh={refresh}
-          refreshing={data.isFetching}
+          refreshing={data.refreshing}
+          updated={data.data?.fetched_at}
           toolbar={
             issues && (
               <TreeFilters projects={data.data?.projects} statuses={data.data?.statuses} picks={picks} onChange={setPicks} />
@@ -70,7 +71,7 @@ export function Feature() {
         >
           {!issues ? <SectionState loading={data.isPending} error={error} /> : <IssueList shown={shown} />}
         </TableSection>
-        <FeaturePrs prs={issues ? prs : null} loading={data.isPending} error={error} onRefresh={refresh} refreshing={data.isFetching} />
+        <FeaturePrs prs={issues ? prs : null} loading={data.isPending} error={error} onRefresh={refresh} refreshing={data.refreshing} />
       </div>
     </div>
   )
