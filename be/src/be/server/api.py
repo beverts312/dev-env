@@ -14,12 +14,12 @@ from urllib.parse import urlsplit
 
 import click
 from fastapi import APIRouter, HTTPException, Request
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel
 
 from be import cache, claude_sessions, claude_usage, cmux, config, cursor_usage, gcal, github, gmail, hidden, jira, people, pinned, skill_pages, todo
 from be.commands import pr, ws
-from be.server import views
+from be.server import refresh, views
 from be.server.views import MINE_BUTTONS, SettingError
 
 log = logging.getLogger(__name__)
@@ -52,6 +52,8 @@ class State:
     lock: threading.RLock = field(default_factory=threading.RLock)
     # each skill page's latest run
     runs: dict[str, skill_pages.Run] = field(default_factory=dict)
+    # who hears when a PR table changes
+    broker: refresh.Broker = field(default_factory=refresh.Broker)
 
     def setting(self, key: str, given):
         """given if its flag was, else the setting as it's set now."""
@@ -66,19 +68,29 @@ class State:
         """Take the table from disk when it was fetched since this server last had it."""
         found = cache.get(f"table:{table}")
         if found and found["fetched_at"] > self.loaded_at.get(table, 0):
+            changed = self.loaded.get(table) != found["data"]
             self.loaded[table] = found["data"]
             self.loaded_at[table] = found["fetched_at"]
+            if changed:
+                self.broker.publish(table)
 
-    def store(self, table: str, rows: list[dict] | str) -> None:
-        """Keep a fetched table, on disk too unless it's an error, so other windows and servers read it."""
+    def store(self, table: str, rows: list[dict] | str, changed: bool | None = None) -> None:
+        """Keep a fetched table, on disk too unless it's an error, so other windows and servers read it.
+
+        Whoever listens (the dock, the sidebar) is told when a PR table's rows differ from what was kept,
+        or always when changed says they do, as for an action that edited the rows in place."""
+        if changed is None:
+            changed = self.loaded.get(table) != rows
         self.loaded[table] = rows
         if isinstance(rows, list) and table != "workspaces":
             self.loaded_at[table] = cache.put(f"table:{table}", rows)["fetched_at"]
+        if changed and table in pr.KINDS:
+            self.broker.publish(table)
 
     def persist(self, table: str) -> None:
         """Save a table an action changed in place."""
         if isinstance(self.loaded.get(table), list):
-            self.store(table, self.loaded[table])
+            self.store(table, self.loaded[table], changed=True)
 
     def mine_prs(self) -> list[dict]:
         self.sync("mine")
@@ -166,6 +178,16 @@ def meta(request: Request) -> dict:
         "config_path": str(config.config_path()),
         "pages": pages,
     }
+
+
+@router.get("/events")
+async def events(request: Request):
+    """A stream of server-sent events: {"table": name} each time a PR table changes, so the app rereads it."""
+    return StreamingResponse(
+        refresh.stream(state(request).broker, request.is_disconnected),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
 
 
 @router.get("/tables/{table}")

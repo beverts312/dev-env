@@ -1,3 +1,4 @@
+import { useEffect } from 'react'
 import { useMutation, useQuery, useQueryClient, type QueryKey, type UseQueryOptions } from '@tanstack/react-query'
 import { toast } from 'sonner'
 
@@ -20,6 +21,8 @@ function useKept<T>(options: Pick<UseQueryOptions<T, Error>, 'queryKey' | 'enabl
   })
   return { ...query, refresh: () => refresh.mutate(), refreshing: refresh.isPending }
 }
+
+const PR_TABLES: TableId[] = ['mine', 'review', 'team']
 
 export const tableKey = (table: TableId) => ['table', table] as const
 
@@ -300,4 +303,27 @@ export function usePinned() {
 // The shortcuts the dock page shows, from the shortcuts setting
 export function useShortcuts() {
   return useQuery({ queryKey: ['shortcuts'], queryFn: api.shortcuts })
+}
+
+// Rereads a PR table when the server says its rows changed, which it does after refreshing one by itself,
+// and every PR table when the stream reconnects, in case a change came while it was down. Mount it once.
+export function useServerEvents() {
+  const qc = useQueryClient()
+  useEffect(() => {
+    const source = new EventSource('/api/events')
+    let opened = false
+    source.onopen = () => {
+      if (opened) for (const table of PR_TABLES) void qc.invalidateQueries({ queryKey: tableKey(table) })
+      opened = true
+    }
+    source.onmessage = (e) => {
+      try {
+        const { table } = JSON.parse(e.data) as { table: TableId }
+        void qc.invalidateQueries({ queryKey: tableKey(table) })
+      } catch {
+        // not an event of ours
+      }
+    }
+    return () => source.close()
+  }, [qc])
 }

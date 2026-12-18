@@ -1,5 +1,6 @@
 import { BrowserRouter, Route, Routes } from 'react-router'
 
+import { useServerEvents } from '@/hooks/queries'
 import { Layout } from '@/components/Layout'
 import { Config } from '@/pages/Config'
 import { Feature } from '@/pages/Feature'
@@ -18,6 +19,7 @@ import { WorkspacePage } from '@/pages/WorkspacePage'
 import { Workspaces } from '@/pages/Workspaces'
 
 export default function App() {
+  useServerEvents()
   return (
     <BrowserRouter>
       <Routes>

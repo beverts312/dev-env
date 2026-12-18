@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import time
 from contextlib import asynccontextmanager
@@ -13,7 +14,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from be.server import mcp
+from be.server import mcp, refresh
 from be.server.api import ActionFailed, State, router
 
 log = logging.getLogger(__name__)
@@ -34,7 +35,11 @@ def create_app(state: State | None = None, static: Path | None = STATIC, host: s
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         async with tools.session_manager.run():
-            yield
+            task = asyncio.create_task(refresh.run(state))
+            try:
+                yield
+            finally:
+                task.cancel()
 
     app = FastAPI(
         title="be", docs_url="/api/docs", openapi_url="/api/openapi.json", redoc_url=None, lifespan=lifespan
