@@ -228,6 +228,10 @@ def open_root(root: Path, model: str | None = None, window: str | None = None) -
     if cmux.focus_existing(binary, name):
         return
     details = workspace_details(root)
+    if details["type"] == "web":
+        layout = build_web_layout(details.get("left_pane", []), details.get("right_pane", []))
+        cmux.new_workspace(binary, name, str(notes_dir()), layout=layout)
+        return
     layout = build_layout(root, [Path(d) for d in details["extra_dirs"]], model or "", workspace_links(root))
     cmux.new_workspace(binary, name, str(root), layout=layout)
 
@@ -278,9 +282,9 @@ def cloud_issue(text: str, model: str | None = None, window: str | None = None) 
 LINK_WORKSPACE = "general"
 
 
-def open_url(url: str) -> str:
-    """Open url in a new browser pane of the general workspace, and switch to it. Returns the
-    workspace's name."""
+def open_url(url: str, tab: bool = False) -> str:
+    """Open url in a new browser pane of the general workspace, or with tab as a new tab in its
+    leftmost pane, and switch to it. Returns the workspace's name."""
     parts = urllib.parse.urlsplit(url)
     if parts.scheme not in ("http", "https") or not parts.netloc:
         raise click.ClickException(f"{url} is not an http or https link")
@@ -288,7 +292,10 @@ def open_url(url: str) -> str:
     workspace = cmux.find_workspace(binary, LINK_WORKSPACE)
     if workspace is None:
         raise click.ClickException(f"no cmux workspace named {LINK_WORKSPACE} is open")
-    cmux.new_browser_pane(binary, workspace, url)
+    if tab:
+        cmux.new_browser_tab(binary, cmux.leftmost_pane(binary, workspace), url)
+    else:
+        cmux.new_browser_pane(binary, workspace, url)
     cmux.show_workspace(binary, workspace)
     return LINK_WORKSPACE
 
@@ -320,14 +327,29 @@ def mail_action(path: Path, prompt: str, name: str, model: str | None = None, wi
 MANIFEST = "workspace.yml"
 
 
+TYPES = ("default", "web")
+
+
 def write_manifest(
-    root: Path, description: str, extra_dirs: list[Path], issue_name: str | None = None
+    root: Path,
+    description: str,
+    extra_dirs: list[Path],
+    issue_name: str | None = None,
+    type: str = "default",
+    left_pane: list[str] = (),
+    right_pane: list[str] = (),
 ) -> Path:
     manifest = {
         "name": root.name,
         "description": description,
         "extra_dirs": [str(directory) for directory in extra_dirs],
     }
+    if type != "default":
+        manifest["type"] = type
+    if left_pane:
+        manifest["left_pane"] = clean_urls(left_pane)
+    if right_pane:
+        manifest["right_pane"] = clean_urls(right_pane)
     if issue_name:
         manifest["issue_name"] = issue_name
     path = root / MANIFEST
@@ -341,6 +363,11 @@ def read_manifest(root: Path) -> dict:
     return manifest if isinstance(manifest, dict) else {}
 
 
+def workspace_type(manifest: dict) -> str:
+    """The type saved in manifest: default unless it says web."""
+    return manifest.get("type") if manifest.get("type") in TYPES else "default"
+
+
 def workspace_details(root: Path) -> dict:
     """Read the manifest and find the repo checkouts directly under root."""
     manifest = read_manifest(root)
@@ -352,7 +379,11 @@ def workspace_details(root: Path) -> dict:
         "description": manifest.get("description") or "",
         "repos": repos,
         "extra_dirs": manifest.get("extra_dirs") or [],
+        "type": workspace_type(manifest),
     }
+    for pane in ("left_pane", "right_pane"):
+        if manifest.get(pane):
+            details[pane] = manifest[pane]
     if manifest.get("issue_name"):
         details["issue_name"] = manifest["issue_name"]
     if manifest.get("primary_issue"):
@@ -406,11 +437,8 @@ def set_issues(root: Path, primary: str | None, secondary: list[str]) -> None:
         refresh_issue_name(root)
 
 
-def set_urls(root: Path, urls: list[str]) -> None:
-    """Save the links root's workspace opens as extra browser tabs, without duplicates.
-
-    Each must be an http or https URL, or nothing is saved.
-    """
+def clean_urls(urls: list[str]) -> list[str]:
+    """urls trimmed and without duplicates; each must be an http or https URL, or none are returned."""
     clean = []
     for url in urls:
         url = url.strip()
@@ -419,11 +447,38 @@ def set_urls(root: Path, urls: list[str]) -> None:
             raise click.ClickException(f"{url} is not an http or https link")
         if url not in clean:
             clean.append(url)
+    return clean
+
+
+def set_urls(root: Path, urls: list[str]) -> None:
+    """Save the links root's workspace opens as extra browser tabs, without duplicates.
+
+    Each must be an http or https URL, or nothing is saved.
+    """
+    clean = clean_urls(urls)
     manifest = read_manifest(root) or {"name": root.name, "description": "", "extra_dirs": []}
     if clean:
         manifest["urls"] = clean
     else:
         manifest.pop("urls", None)
+    (root / MANIFEST).write_text(yaml.safe_dump(manifest, sort_keys=False))
+
+
+def set_panes(root: Path, left: list[str] | None, right: list[str] | None) -> None:
+    """Save the links a web workspace opens as tabs in its left and right panes; None leaves a pane
+    as it is. Each must be an http or https URL, or nothing is saved."""
+    cleaned = {
+        "left_pane": clean_urls(left) if left is not None else None,
+        "right_pane": clean_urls(right) if right is not None else None,
+    }
+    manifest = read_manifest(root) or {"name": root.name, "description": "", "extra_dirs": []}
+    for pane, urls in cleaned.items():
+        if urls is None:
+            continue
+        if urls:
+            manifest[pane] = urls
+        else:
+            manifest.pop(pane, None)
     (root / MANIFEST).write_text(yaml.safe_dump(manifest, sort_keys=False))
 
 
@@ -561,6 +616,26 @@ def build_layout(root: Path, extra_dirs: list[Path], model: str = "", links: lis
     return {"direction": "vertical", "children": [top, terminal_pane("shell", root)]}
 
 
+def build_web_layout(left: list[str], right: list[str]) -> dict:
+    """A browser pane with a tab per url of left, beside one for right; with urls for only one of
+    them, a single pane. No terminals. With none at all, one blank tab."""
+
+    def tab(url: str) -> dict:
+        return {"type": "browser", "name": urllib.parse.urlsplit(url).netloc or url, "url": url}
+
+    panes = [{"pane": {"surfaces": [tab(url) for url in urls]}} for urls in (left, right) if urls]
+    if not panes:
+        return {"pane": {"surfaces": [{"type": "browser", "name": "blank", "url": "about:blank"}]}}
+    if len(panes) == 1:
+        return panes[0]
+    return {"direction": "horizontal", "split": 0.5, "children": panes}
+
+
+def notes_dir() -> Path:
+    value, _ = config.resolve("notes.dir")
+    return Path(value or "~/notes").expanduser()
+
+
 def workspace_links(root: Path) -> list[tuple[str, str]]:
     """The right pane's tabs, as (name, url) pairs: root's page in the BE UI, then its saved links."""
     base, _ = config.resolve("be.url")
@@ -587,6 +662,9 @@ def workspace_links(root: Path) -> list[tuple[str, str]]:
     "parent",
     help="Parent directory for a relative WORK_DIR (default: current directory).",
 )
+@click.option("--type", "type_", type=click.Choice(TYPES), default="default", help="web opens browser panes on the notes directory, with no terminals.")
+@click.option("--left-url", "left_urls", multiple=True, help="A web workspace's left pane tab; repeatable.")
+@click.option("--right-url", "right_urls", multiple=True, help="A web workspace's right pane tab; repeatable.")
 @config.option("claude.model", "--model", help="Claude model, passed as claude --model.")
 @config.option("work_org", "--org", help="GitHub org for the repos.")
 @config.option(
@@ -600,6 +678,9 @@ def create(
     repos: str,
     extra_dirs: str,
     description: str,
+    type_: str,
+    left_urls: tuple[str, ...],
+    right_urls: tuple[str, ...],
     parent: str | None,
     model: str,
     org: str | None,
@@ -617,7 +698,10 @@ def create(
         )
     elif not work_dir:
         raise click.UsageError("missing WORK_DIR; pass it or use -i")
-    create_workspace(work_dir, repos, extra_dirs, description, parent, model, org, window)
+    create_workspace(
+        work_dir, repos, extra_dirs, description, parent, model, org, window,
+        type=type_, left_pane=list(left_urls), right_pane=list(right_urls),
+    )
 
 
 def create_workspace(
@@ -630,11 +714,30 @@ def create_workspace(
     org: str | None,
     window: str | None,
     issue_name: str | None = None,
+    type: str = "default",
+    left_pane: list[str] = (),
+    right_pane: list[str] = (),
 ) -> None:
     """Clone repos into work_dir and open it in cmux.
 
-    Without issue_name, it is looked up in Jira when work_dir starts with an issue key.
+    Without issue_name, it is looked up in Jira when work_dir starts with an issue key. A web
+    workspace clones nothing and opens the notes directory with browser panes, no terminals.
     """
+    if type not in TYPES:
+        raise click.UsageError(f"type must be one of {', '.join(TYPES)}")
+    if type == "web":
+        # check the links before anything is written
+        clean_urls([*left_pane, *right_pane])
+        root = workspace_root(work_dir, parent)
+        root.mkdir(parents=True, exist_ok=True)
+        if issue_name is None:
+            issue_name = fetch_issue_name(root.name)
+        write_manifest(root, description, [], issue_name, type, left_pane, right_pane)
+        cmux.new_workspace(
+            cmux.start(), issue_name or root.name, str(notes_dir()),
+            layout=build_web_layout(clean_urls(left_pane), clean_urls(right_pane)),
+        )
+        return
     repo_names = parse_csv(repos)
     dirs = extra_dir_paths(extra_dirs)
 

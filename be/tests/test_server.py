@@ -306,7 +306,7 @@ def test_create_workspace(serve, tmp_path, monkeypatch):
     cwd = os.getcwd()
     form = {"name": "ACME-12", "repos": "api, web", "extra_dirs": "", "description": "d", "issue_name": "Fix login"}
     assert c.post("/api/workspaces", json=form).json() == {"message": "created ACME-12"}
-    assert created == [("ACME-12", "api, web", "", "d", str(spaces), "claude-opus-5-5", None, None, "Fix login")]
+    assert created == [("ACME-12", "api, web", "", "d", str(spaces), "claude-opus-5-5", None, None, "Fix login", "default", [], [])]
     # the server stays where it was
     assert os.getcwd() == cwd
     resp = c.post("/api/workspaces", json={**form, "name": "taken"})
@@ -948,20 +948,20 @@ def started(monkeypatch):
 def test_log_level_option(started, monkeypatch, args, env, level):
     for key, value in env.items():
         monkeypatch.setenv(key, value)
-    result = CliRunner().invoke(be.server.server, ["--no-open", *args])
+    result = CliRunner().invoke(be.server.server, [*args])
     assert isinstance(result.exception, Stopped)
     assert be.server.logging.getLevelName(be.server.logging.getLogger("be").level) == level
 
 
 def test_log_level_rejects_unknown_levels():
-    result = CliRunner().invoke(be.server.server, ["--no-open", "--log-level", "loud"])
+    result = CliRunner().invoke(be.server.server, ["--log-level", "loud"])
     assert result.exit_code == 2 and "loud" in result.output
 
 
 def test_flags_fix_settings(started, tmp_path):
-    CliRunner().invoke(be.server.server, ["--no-open"])
-    CliRunner().invoke(be.server.server, ["--no-open", "--parent", str(tmp_path)], env={"BE_SERVER_LOG_LEVEL": "info"})
-    CliRunner().invoke(be.server.server, ["--no-open", "--claude-model", "opus-x", "--cursor-model", "composer-x"])
+    CliRunner().invoke(be.server.server, [])
+    CliRunner().invoke(be.server.server, ["--parent", str(tmp_path)], env={"BE_SERVER_LOG_LEVEL": "info"})
+    CliRunner().invoke(be.server.server, ["--claude-model", "opus-x", "--cursor-model", "composer-x"])
     # only flags fix a setting; an env var or the file is reread when used
     states = [app.state.be for app, _ in started]
     assert [s.fixed for s in states] == [(), ("pr.dir",), ("claude.pr.model", "cursor.pr.model")]
@@ -972,8 +972,11 @@ def test_flags_fix_settings(started, tmp_path):
 def test_dev_serves_only_the_api(started, monkeypatch):
     launched = []
     monkeypatch.setattr(be.server.click, "launch", launched.append)
-    result = CliRunner().invoke(be.server.server, ["--dev"])
+    result = CliRunner().invoke(be.server.server, ["--dev", "--open"])
     assert be.server.DEV_URL in result.output and launched == [be.server.DEV_URL]
+    launched.clear()
+    CliRunner().invoke(be.server.server, ["--dev"])
+    assert launched == []
     app_ = started[0][0]
     assert not any(getattr(r, "path", "") == "/{path:path}" for r in app_.routes)
 
@@ -1318,10 +1321,13 @@ def test_people(serve, tmp_path, monkeypatch):
 def test_open_url(serve, monkeypatch):
     c, _, _, _ = serve
     opened = []
-    monkeypatch.setattr(ws, "open_url", lambda url: opened.append(url) or "link-example.com/x")
+    monkeypatch.setattr(ws, "open_url", lambda url, tab=False: opened.append((url, tab)) or "link-example.com/x")
     resp = c.post("/api/open-url", json={"url": " https://example.com/x "})
     assert resp.json() == {"message": "opened link-example.com/x in cmux"}
-    assert opened == ["https://example.com/x"]
+    assert opened == [("https://example.com/x", False)]
+    c.post("/api/open-url", json={"url": "https://example.com/y", "tab": True})
+    assert opened[-1] == ("https://example.com/y", True)
+    opened.pop()
     for bad in ("file:///etc/passwd", "javascript:alert(1)", "example.com", ""):
         assert c.post("/api/open-url", json={"url": bad}).status_code == 400
     assert len(opened) == 1
@@ -1330,7 +1336,7 @@ def test_open_url(serve, monkeypatch):
 def test_open_url_reports_failure(serve, monkeypatch):
     c, _, _, _ = serve
 
-    def fail(url):
+    def fail(url, tab=False):
         raise click.ClickException("cmux not found")
 
     monkeypatch.setattr(ws, "open_url", fail)
@@ -1354,6 +1360,22 @@ def test_open_url_adds_a_browser_pane_to_the_general_workspace(monkeypatch):
         ("pane", "ws_2", "https://github.com/acme/api/pull/7"),
         ("show", "ws_2"),
     ]
+
+
+def test_open_url_as_a_tab_goes_to_the_leftmost_pane(monkeypatch):
+    calls = _stub_open_url(monkeypatch)
+    monkeypatch.setattr(cmux, "leftmost_pane", lambda binary, ws_: "pane_1")
+    monkeypatch.setattr(cmux, "new_browser_tab", lambda binary, pane, url: calls.append(("tab", pane, url)))
+    assert ws.open_url("https://example.com/a", tab=True) == "general"
+    assert calls == [("tab", "pane_1", "https://example.com/a"), ("show", "ws_2")]
+
+
+def test_leftmost_pane_walks_left(monkeypatch):
+    lefts = {"p2": {"pane": {"id": "p1"}}, "p1": {"pane": None}}
+    def run(binary, args, what):
+        return [{"id": "p2"}, {"id": "p1"}] if args[:2] == ["pane", "list"] else lefts[args[1]]
+    monkeypatch.setattr(cmux, "run_json", run)
+    assert cmux.leftmost_pane("cmux", "ws_2") == "p1"
 
 
 def test_open_url_needs_a_general_workspace(monkeypatch):
@@ -1515,3 +1537,26 @@ def test_run_in_general_adds_a_terminal_pane(monkeypatch):
     monkeypatch.setattr(cmux, "show_workspace", lambda binary, ws_: calls.append(("show", ws_)))
     assert ws.run_in_general("tail -f app.log", "/home/me") == "general"
     assert calls == [("pane", "ws_2", "tail -f app.log", "/home/me"), ("show", "ws_2")]
+
+
+def test_rebuild_reports_a_missing_web_dir(tmp_path, capsys):
+    from be.server import keys
+
+    keys.rebuild(tmp_path)
+    assert "no web sources" in capsys.readouterr().err
+
+
+def test_listen_skips_without_a_terminal(monkeypatch):
+    from be.server import keys
+
+    monkeypatch.setattr(keys.sys.stdin, "isatty", lambda: False, raising=False)
+    keys.listen("http://x")  # returns without starting anything
+
+
+def test_open_dock_reports_a_missing_workspace(monkeypatch, capsys):
+    from be.server import keys
+
+    monkeypatch.setattr(keys.cmux, "start", lambda: "cmux")
+    monkeypatch.setattr(keys.cmux, "find_workspace", lambda binary, name: None)
+    keys.open_dock("http://x")
+    assert "can't open the dock" in capsys.readouterr().err

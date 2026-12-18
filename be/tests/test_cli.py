@@ -380,6 +380,7 @@ def test_ws_get_shows_manifest_and_repos(tmp_path):
         "description": "fix the thing",
         "repos": ["api", "web"],
         "extra_dirs": ["/tmp/notes"],
+        "type": "default",
     }
 
 
@@ -392,6 +393,7 @@ def test_ws_get_without_manifest(tmp_path):
         "description": "",
         "repos": [],
         "extra_dirs": [],
+        "type": "default",
     }
 
 

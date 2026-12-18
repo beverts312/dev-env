@@ -201,14 +201,8 @@ def new_workspace(
         run_json(cmux, ["workspace", "group", ensure_group(cmux, group), "add", "--workspace", workspace], f"add {name} to {group}")
     if layout is None:
         layout = {"pane": {"surfaces": [{"type": "terminal", "name": "claude", "command": command}]}}
-    first = first_leaf(layout)
-    if first.get("type") == "browser":
-        raise click.ClickException("a layout must start with a terminal")
-    if first.get("name"):
-        run_json(cmux, ["tab", created["tab_id"], "rename", first["name"]], "rename a cmux tab")
-    line = shell_line(first, cwd)
-    if line:
-        type_into(cmux, created["terminal_id"], line)
+    # the new workspace comes with a terminal; a browser first leaf replaces it
+    fill_pane(cmux, created, first_leaf(layout), cwd, leaf_surfaces(layout)[1:])
     to_focus: list[str] = []
     build_tree(cmux, layout, created["pane_id"], cwd, to_focus)
     if to_focus and focus:
@@ -261,6 +255,25 @@ def new_browser_pane(cmux: str, workspace: str, url: str) -> None:
     last = next((p for p in panes if p.get("focused")), panes[-1])
     created = run_json(cmux, ["pane", last["id"], "split", "--right", "--focus"], f"open a browser pane in cmux workspace {workspace}")
     fill_pane(cmux, created, {"type": "browser", "url": url, "name": "link"}, None)
+
+
+def leftmost_pane(cmux: str, workspace: str) -> str:
+    """The id of the pane furthest left in workspace, found by walking left from its first pane."""
+    panes = run_json(cmux, ["pane", "list", "--workspace", workspace], f"list the panes of {workspace}")
+    if not panes:
+        raise click.ClickException(f"cmux workspace {workspace} has no panes")
+    pane = panes[0]["id"]
+    for _ in range(len(panes)):
+        found = run_json(cmux, ["pane", pane, "neighbor", "left"], "find the pane on the left").get("pane")
+        if not found:
+            break
+        pane = found["id"]
+    return pane
+
+
+def new_browser_tab(cmux: str, pane: str, url: str) -> None:
+    """Add a browser tab showing url to pane, and focus it."""
+    run_json(cmux, ["tab", "create", "browser", "--url", url, "--pane", pane, "--name", "link", "--focus"], "open a browser tab")
 
 
 def agent_states(cmux: str) -> dict[str, dict]:

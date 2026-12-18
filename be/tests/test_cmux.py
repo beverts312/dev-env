@@ -156,10 +156,14 @@ def test_new_workspace_builds_the_layout_tree(fake_cmux):
     ]
 
 
-def test_new_workspace_rejects_a_layout_starting_with_a_browser(fake_cmux):
-    layout = {"pane": {"surfaces": [{"type": "browser", "url": "https://x.test"}]}}
-    with pytest.raises(click.ClickException, match="start with a terminal"):
-        cmux.new_workspace("cmux", "proj", "/work", layout=layout)
+def test_new_workspace_can_start_with_a_browser(fake_cmux):
+    calls_, _ = fake_cmux
+    layout = {"pane": {"surfaces": [{"type": "browser", "name": "x", "url": "https://x.test"}]}}
+    cmux.new_workspace("cmux", "proj", "/work", layout=layout)
+    calls = [" ".join(w) for w in words(calls_)]
+    assert any("tab create browser --url https://x.test" in c for c in calls)
+    assert any(" close" in c for c in calls)  # the workspace's own terminal tab is closed
+    assert not any("send" in c for c in calls)
 
 
 def test_find_cmux_prefers_the_session_binary(monkeypatch, tmp_path):

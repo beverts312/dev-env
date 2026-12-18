@@ -30,6 +30,9 @@ export function EditWorkspaceDialog({ workspace, onClose }: { workspace: Workspa
   const [description, setDescription] = useState(workspace.description)
   const [primary, setPrimary] = useState(workspace.primary_issue ?? '')
   const [urls, setUrls] = useState(workspace.urls ?? [])
+  const web = workspace.type === 'web'
+  const [leftPane, setLeftPane] = useState(workspace.left_pane ?? [])
+  const [rightPane, setRightPane] = useState(workspace.right_pane ?? [])
   const [issues, setIssues] = useState(workspace.issues ?? [])
   const edit = useAction(api.editWorkspace, ['workspaces', 'jira'])
 
@@ -41,7 +44,7 @@ export function EditWorkspaceDialog({ workspace, onClose }: { workspace: Workspa
 
   const submit = (e: FormEvent) => {
     e.preventDefault()
-    edit.mutate([workspace.dir, { repos: repos.join(','), extra_dirs: extraDirs, description, primary_issue: primary, issues, urls }], { onSuccess: onClose })
+    edit.mutate([workspace.dir, { repos: repos.join(','), extra_dirs: extraDirs, description, primary_issue: primary, issues, urls, ...(web ? { left_pane: leftPane, right_pane: rightPane } : {}) }], { onSuccess: onClose })
   }
 
   return (
@@ -56,21 +59,36 @@ export function EditWorkspaceDialog({ workspace, onClose }: { workspace: Workspa
           </DialogHeader>
 
           <div className="grid gap-3">
-            <Field label="repos">
-              <RepoPicker value={repos} onChange={setRepos} removed={removed} autoFocus />
-            </Field>
-            <Field label="extra dirs">
-              <Input value={extraDirs} onChange={(e) => setExtraDirs(e.target.value)} placeholder="comma separated" />
-            </Field>
+            {web ? (
+              <>
+                <Field label="left pane">
+                  <ChipInput value={leftPane} onChange={setLeftPane} normalize={normalizeLink} label="add a link" />
+                </Field>
+                <Field label="right pane">
+                  <ChipInput value={rightPane} onChange={setRightPane} normalize={normalizeLink} label="add a link" />
+                </Field>
+              </>
+            ) : (
+              <>
+                <Field label="repos">
+                  <RepoPicker value={repos} onChange={setRepos} removed={removed} autoFocus />
+                </Field>
+                <Field label="extra dirs">
+                  <Input value={extraDirs} onChange={(e) => setExtraDirs(e.target.value)} placeholder="comma separated" />
+                </Field>
+              </>
+            )}
             <Field label="primary jira">
               <Input value={primary} onChange={(e) => setPrimary(e.target.value)} placeholder="blank: the one it is named for" />
             </Field>
             <Field label="other jiras">
               <ChipInput value={issues} onChange={setIssues} normalize={normalizeIssueKey} label="add an issue key" />
             </Field>
-            <Field label="urls">
-              <ChipInput value={urls} onChange={setUrls} normalize={normalizeLink} label="add a link" />
-            </Field>
+            {!web && (
+              <Field label="urls">
+                <ChipInput value={urls} onChange={setUrls} normalize={normalizeLink} label="add a link" />
+              </Field>
+            )}
             <Field label="description">
               <Input value={description} onChange={(e) => setDescription(e.target.value)} />
             </Field>

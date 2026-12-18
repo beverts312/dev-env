@@ -563,6 +563,10 @@ class NewWorkspace(BaseModel):
     extra_dirs: str = ""
     description: str = ""
     issue_name: str = ""
+    type: str = "default"
+    # a web workspace's tabs, in its left and right panes
+    left_pane: list[str] = []
+    right_pane: list[str] = []
 
 
 @router.post("/workspaces")
@@ -591,6 +595,9 @@ def create_workspace(body: NewWorkspace, request: Request) -> dict:
                     org,
                     window,
                     body.issue_name.strip() or None,
+                    body.type,
+                    body.left_pane,
+                    body.right_pane,
                 )
             finally:
                 os.chdir(cwd)
@@ -678,6 +685,9 @@ class EditedWorkspace(BaseModel):
     issues: list[str] | None = None
     # the links it opens as extra browser tabs, saved when given
     urls: list[str] | None = None
+    # a web workspace's tabs in each pane, saved when given
+    left_pane: list[str] | None = None
+    right_pane: list[str] | None = None
 
 
 @router.put("/workspaces/{name}")
@@ -695,6 +705,8 @@ def edit_workspace(name: str, body: EditedWorkspace, request: Request) -> dict:
             if body.urls is not None:
                 # a bad link fails before anything is cloned or deleted
                 ws.set_urls(root, body.urls)
+            if body.left_pane is not None or body.right_pane is not None:
+                ws.set_panes(root, body.left_pane, body.right_pane)
             done = ws.edit_workspace(root, body.repos.strip(), body.extra_dirs.strip(), body.description.strip(), org)
             if body.primary_issue is not None or body.issues is not None:
                 manifest = ws.read_manifest(root)
@@ -814,17 +826,18 @@ def cloud_issue(body: CloudIssue, request: Request) -> dict:
 
 class OpenUrl(BaseModel):
     url: str
+    tab: bool = False  # a new tab in the workspace's leftmost pane, not a new pane
 
 
 @router.post("/open-url")
 def open_url(body: OpenUrl, request: Request) -> dict:
-    """Open a link in a new browser pane of the general cmux workspace."""
+    """Open a link in a new browser pane of the general cmux workspace, or as a tab in its leftmost pane."""
     url = body.url.strip()
     if urlsplit(url).scheme not in ("http", "https"):
         raise HTTPException(400, "only http and https links open")
     with state(request).lock:
         try:
-            name = ws.open_url(url)
+            name = ws.open_url(url, body.tab)
         except click.ClickException as e:
             log.warning("opening %s failed: %s", url, e.format_message())
             raise ActionFailed(f"{url}: {e.format_message()}") from e

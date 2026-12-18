@@ -10,6 +10,7 @@ from click.core import ParameterSource
 
 from be import config
 from be.commands import pr
+from be.server import keys
 from be.server.api import LOG_LEVELS, State
 from be.server.app import create_app
 
@@ -25,7 +26,7 @@ DEV_URL = "http://localhost:5173"
 )
 @click.option("--host", default="127.0.0.1", show_default=True, help="Address to listen on.")
 @click.option("--port", default=8765, show_default=True, help="Port to listen on.")
-@click.option("--no-open", is_flag=True, help="Don't open the app in a browser.")
+@click.option("--open", "open_app", is_flag=True, help="Open the app in a browser once it starts.")
 @click.option(
     "--dev",
     is_flag=True,
@@ -43,7 +44,7 @@ def server(
     parent: str | None,
     host: str,
     port: int,
-    no_open: bool,
+    open_app: bool,
     dev: bool,
     log_level: str,
     agent: str,
@@ -65,6 +66,7 @@ def server(
     page's agent toggle overrides that choice for a review started from the page.
     /mcp serves an MCP server with tools for managing your todos, as `be todo` does, and the
     config file, as `be config` does.
+    In a terminal, press r to rebuild the web app (reload the page after), o to open it, or d to open the dock.
     Ctrl-C stops it.
     """
     logging.basicConfig(format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -86,7 +88,9 @@ def server(
     app = create_app(state, static=None, host=host) if dev else create_app(state, host=host)
     url = DEV_URL if dev else f"http://{host}:{port}"
     click.echo(f"serving the API on http://{host}:{port}; the app is at {url}" if dev else f"serving on {url}")
-    if not no_open:
+    if open_app:
         click.launch(url)
+    if not dev:
+        keys.listen(url)
     # be logs its own requests; uvicorn's logging would replace basicConfig's
     uvicorn.run(app, host=host, port=port, log_config=None, access_log=False, log_level="warning")

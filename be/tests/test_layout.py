@@ -194,3 +194,42 @@ def test_saved_urls_become_more_tabs_and_must_be_web_links(tmp_path, monkeypatch
     assert ws.workspace_links(tmp_path)[1:] == [("a.test", "https://a.test/x"), ("b.test", "http://b.test")]
     ws.set_urls(tmp_path, [])
     assert len(ws.workspace_links(tmp_path)) == 1
+
+
+def test_web_layout_has_a_pane_per_side_and_no_terminals():
+    layout = ws.build_web_layout(["https://a.com/x", "https://b.com"], ["https://c.com"])
+    left, right = layout["children"]
+    assert layout["direction"] == "horizontal"
+    assert [s["url"] for s in surfaces(left)] == ["https://a.com/x", "https://b.com"]
+    assert [s["url"] for s in surfaces(right)] == ["https://c.com"]
+
+
+def test_web_layout_with_one_side_is_a_single_pane():
+    assert [s["url"] for s in surfaces(ws.build_web_layout([], ["https://c.com"]))] == ["https://c.com"]
+    assert [s["url"] for s in surfaces(ws.build_web_layout(["https://a.com"], []))] == ["https://a.com"]
+
+
+def test_web_workspace_opens_on_the_notes_dir(tmp_path, monkeypatch):
+    from be import cmux
+
+    root = tmp_path / "docs"
+    opened = []
+    monkeypatch.setattr(cmux, "start", lambda: "cmux")
+    monkeypatch.setattr(ws, "fetch_issue_name", lambda name: None)
+    monkeypatch.setattr(ws, "notes_dir", lambda: tmp_path / "notes")
+    monkeypatch.setattr(cmux, "new_workspace", lambda b, name, cwd, layout=None, **kw: opened.append((name, cwd, layout)))
+    ws.create_workspace(
+        str(root), "", "", "d", None, "", None, None,
+        type="web", left_pane=["https://a.com"], right_pane=[],
+    )
+    name, cwd, layout = opened[0]
+    assert (name, cwd) == ("docs", str(tmp_path / "notes"))
+    assert surfaces(layout)[0]["url"] == "https://a.com"
+    details = ws.workspace_details(root)
+    assert details["type"] == "web" and details["left_pane"] == ["https://a.com"]
+
+
+def test_default_type_and_bad_links():
+    assert ws.workspace_type({}) == "default"
+    with pytest.raises(click.ClickException):
+        ws.clean_urls(["ftp://x"])

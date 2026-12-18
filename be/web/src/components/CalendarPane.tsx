@@ -1,3 +1,4 @@
+import type { ComponentProps } from 'react'
 import { useEffect, useState } from 'react'
 import { ChevronLeft, ChevronRight, FileText, RefreshCw, Video } from 'lucide-react'
 
@@ -10,13 +11,16 @@ import type { CalEvent } from '@/lib/api'
 import { addDays, localDay, parseDay } from '@/lib/days'
 import { cn } from '@/lib/utils'
 
+// the dock's links open as tabs in the leftmost pane, not panes of their own
+const TabLink = (props: ComponentProps<typeof ExtLink>) => <ExtLink tab {...props} />
+
 const time = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
 
 // The right edge of the home page: one day of your Google Calendar, today unless you step to another
 // cmuxLinks opens its links in cmux instead of this browser, for the mini page
 // compact stacks each event's time above its title, for a narrow dock
 export function CalendarPane({ cmuxLinks = false, compact = false }: { cmuxLinks?: boolean; compact?: boolean }) {
-  const A = cmuxLinks ? ExtLink : 'a'
+  const A = cmuxLinks ? (compact ? TabLink : ExtLink) : 'a'
   const now = useNow()
   const today = localDay(now)
   const [day, setDay] = useState(today)
@@ -142,7 +146,7 @@ export function CalendarPane({ cmuxLinks = false, compact = false }: { cmuxLinks
   )
 }
 
-function EventTitle({ event, A }: { event: CalEvent; A: typeof ExtLink | 'a' }) {
+function EventTitle({ event, A }: { event: CalEvent; A: typeof ExtLink | typeof TabLink | 'a' }) {
   if (!event.html_link) return <>{event.title}</>
   return (
     <A href={event.html_link} target="_blank" rel="noreferrer" className="hover:underline">

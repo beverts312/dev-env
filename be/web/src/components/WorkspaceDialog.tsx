@@ -10,6 +10,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { RepoPicker } from "@/components/RepoPicker";
+import { ChipInput, normalizeLink } from "@/components/ChipInput";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
@@ -42,6 +43,9 @@ export function WorkspaceDialog({
   const [forParent, setForParent] = useState(false);
   const [mode, setMode] = useState<"create" | "link">("create");
   const [name, setName] = useState(issue?.key ?? "");
+  const [type, setType] = useState<"default" | "web">("default");
+  const [leftPane, setLeftPane] = useState<string[]>([]);
+  const [rightPane, setRightPane] = useState<string[]>([]);
   const [repos, setRepos] = useState<string[]>([]);
   const [extraDirs, setExtraDirs] = useState("");
   const [description, setDescription] = useState("");
@@ -67,9 +71,12 @@ export function WorkspaceDialog({
       [
         {
           name: name.trim(),
-          repos: repos.join(","),
-          extra_dirs: extraDirs,
+          repos: type === "web" ? "" : repos.join(","),
+          extra_dirs: type === "web" ? "" : extraDirs,
           description,
+          type,
+          left_pane: type === "web" ? leftPane : [],
+          right_pane: type === "web" ? rightPane : [],
           issue_name:
             (forParent ? issue?.parent_summary : issue?.summary) ?? "",
         },
@@ -151,20 +158,58 @@ export function WorkspaceDialog({
                   autoFocus={!issue}
                 />
               </Field>
-              <Field label="repos">
-                <RepoPicker
-                  value={repos}
-                  onChange={setRepos}
-                  autoFocus={!!issue}
-                />
-              </Field>
-              <Field label="extra dirs">
-                <Input
-                  value={extraDirs}
-                  onChange={(e) => setExtraDirs(e.target.value)}
-                  placeholder="comma separated"
-                />
-              </Field>
+              <ToggleGroup
+                type="single"
+                variant="outline"
+                size="sm"
+                value={type}
+                onValueChange={(v) => v && setType(v as "default" | "web")}
+                aria-label="workspace type"
+              >
+                <ToggleGroupItem value="default" className={ON}>
+                  default
+                </ToggleGroupItem>
+                <ToggleGroupItem value="web" className={ON}>
+                  web
+                </ToggleGroupItem>
+              </ToggleGroup>
+              {type === "web" ? (
+                <>
+                  <Field label="left pane">
+                    <ChipInput
+                      value={leftPane}
+                      onChange={setLeftPane}
+                      normalize={normalizeLink}
+                      label="add a link"
+                    />
+                  </Field>
+                  <Field label="right pane">
+                    <ChipInput
+                      value={rightPane}
+                      onChange={setRightPane}
+                      normalize={normalizeLink}
+                      label="add a link"
+                    />
+                  </Field>
+                </>
+              ) : (
+                <>
+                  <Field label="repos">
+                    <RepoPicker
+                      value={repos}
+                      onChange={setRepos}
+                      autoFocus={!!issue}
+                    />
+                  </Field>
+                  <Field label="extra dirs">
+                    <Input
+                      value={extraDirs}
+                      onChange={(e) => setExtraDirs(e.target.value)}
+                      placeholder="comma separated"
+                    />
+                  </Field>
+                </>
+              )}
               <Field label="description">
                 <Input
                   value={description}

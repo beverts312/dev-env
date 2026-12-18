@@ -120,15 +120,9 @@ export function Shortcuts() {
       <DockSection title="calendar">
         <CalendarPane cmuxLinks compact />
       </DockSection>
-      <DockSection title="my prs">
-        <PrListCompact table="mine" label="my prs" copyLinks />
-      </DockSection>
-      <DockSection title="direct reviews">
-        <PrListCompact table="review" label="direct reviews" onReview />
-      </DockSection>
-      <DockSection title="team reviews">
-        <PrListCompact table="team" label="team reviews" onReview />
-      </DockSection>
+      <PrListCompact table="mine" label="my prs" copyLinks />
+      <PrListCompact table="review" label="direct reviews" onReview />
+      <PrListCompact table="team" label="team reviews" onReview />
       <DockSection title="todos">
         <TodosCompact />
       </DockSection>
@@ -173,89 +167,97 @@ function PrListCompact({
       toast.error(e instanceof Error ? e.message : String(e))
     }
   }
-  return (
-    <section aria-label={label} className="rounded-xl border bg-card text-card-foreground shadow-xs">
-      <header className="flex items-center gap-1 border-b px-2 py-1">
-        {copyLinks && (
-          <Button
-            size="icon-xs"
-            variant="ghost"
-            aria-label={`copy ${label} links`}
-            title="copy links"
-            onClick={copy}
-            disabled={!rows.length}
-          >
-            <Copy />
-          </Button>
-        )}
-        <span className="text-muted-foreground">{data.data?.rows ? rows.length : ''}</span>
-        <Age at={data.data?.fetched_at} className="ml-auto text-muted-foreground" />
+  const aside = (
+    <>
+      <span className="text-muted-foreground">{data.data?.rows ? rows.length : ''}</span>
+      {copyLinks && (
         <Button
           size="icon-xs"
           variant="ghost"
-          aria-label={`refresh ${label}`}
-          onClick={data.refresh}
-          disabled={data.refreshing}
+          aria-label={`copy ${label} links`}
+          title="copy links"
+          onClick={copy}
+          disabled={!rows.length}
         >
-          <RefreshCw className={cn(data.refreshing && 'animate-spin')} />
+          <Copy />
         </Button>
-      </header>
-      {error ? (
-        <p className="p-2 text-destructive">{error}</p>
-      ) : !data.data?.rows ? (
-        <p className="p-2 text-muted-foreground">{data.isPending ? 'loading…' : 'refresh to load'}</p>
-      ) : !rows.length ? (
-        <p className="p-2 text-muted-foreground">{data.data.empty ?? 'no ready prs'}</p>
-      ) : (
-        <ul className="divide-y">
-          {rows.map((p) => (
-            <li key={prName(p)} className="flex items-start gap-1.5 px-2 py-1">
-              <span
-                aria-label={`checks ${p.checks}`}
-                title={p.checks}
-                className={cn('mt-1 size-2 shrink-0 rounded-full bg-muted-foreground', DOT[p.checks])}
-              />
-              <ExtLink
-                href={p.url}
-                title={`${prName(p)}: ${p.title}`}
-                className="min-w-0 flex-1 break-words hover:underline"
-              >
-                {p.title}
-              </ExtLink>
-              {onReview && (
-                <Button
-                  size="xs"
-                  variant="outline"
-                  aria-label={`review ${prName(p)}`}
-                  onClick={() => review.mutate([p])}
-                >
-                  review
-                </Button>
-              )}
-            </li>
-          ))}
-        </ul>
       )}
-    </section>
+      <Button
+        size="icon-xs"
+        variant="ghost"
+        aria-label={`refresh ${label}`}
+        onClick={data.refresh}
+        disabled={data.refreshing}
+      >
+        <RefreshCw className={cn(data.refreshing && 'animate-spin')} />
+      </Button>
+      <Age at={data.data?.fetched_at} className="text-muted-foreground" />
+    </>
+  )
+  return (
+    <DockSection title={label} aside={aside}>
+      <section aria-label={label} className="rounded-xl border bg-card text-card-foreground shadow-xs">
+        {error ? (
+          <p className="p-2 text-destructive">{error}</p>
+        ) : !data.data?.rows ? (
+          <p className="p-2 text-muted-foreground">{data.isPending ? 'loading…' : 'refresh to load'}</p>
+        ) : !rows.length ? (
+          <p className="p-2 text-muted-foreground">{data.data.empty ?? 'no ready prs'}</p>
+        ) : (
+          <ul className="divide-y">
+            {rows.map((p) => (
+              <li key={prName(p)} className="flex items-start gap-1.5 px-2 py-1">
+                <span
+                  aria-label={`checks ${p.checks}`}
+                  title={p.checks}
+                  className={cn('mt-1 size-2 shrink-0 rounded-full bg-muted-foreground', DOT[p.checks])}
+                />
+                <ExtLink
+                  tab
+                  href={p.url}
+                  title={`${prName(p)}: ${p.title}`}
+                  className="min-w-0 flex-1 break-words hover:underline"
+                >
+                  {p.title}
+                </ExtLink>
+                {onReview && (
+                  <Button
+                    size="xs"
+                    variant="outline"
+                    aria-label={`review ${prName(p)}`}
+                    onClick={() => review.mutate([p])}
+                  >
+                    review
+                  </Button>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+    </DockSection>
   )
 }
 
 // A titled section of the dock that folds away, open to begin with. Folded, it's just its title.
-function DockSection({ title, children }: { title: string; children: ReactNode }) {
+function DockSection({ title, aside, children }: { title: string; aside?: ReactNode; children: ReactNode }) {
   const [open, setOpen] = useState(true)
   const Chevron = open ? ChevronDown : ChevronRight
   return (
     <div className="mt-1 flex flex-col gap-1">
-      <button
-        type="button"
-        aria-expanded={open}
-        aria-label={`${open ? 'collapse' : 'expand'} ${title}`}
-        onClick={() => setOpen(!open)}
-        className="flex items-center gap-1 text-left font-semibold text-muted-foreground hover:text-foreground"
-      >
-        <Chevron className="size-3.5" aria-hidden />
-        {title}
-      </button>
+      <div className="flex items-center gap-1">
+        <button
+          type="button"
+          aria-expanded={open}
+          aria-label={`${open ? 'collapse' : 'expand'} ${title}`}
+          onClick={() => setOpen(!open)}
+          className="flex items-center gap-1 text-left font-semibold text-muted-foreground hover:text-foreground"
+        >
+          <Chevron className="size-3.5" aria-hidden />
+          {title}
+        </button>
+        {aside}
+      </div>
       {open && children}
     </div>
   )

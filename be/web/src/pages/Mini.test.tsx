@@ -171,7 +171,7 @@ describe('Mini links', () => {
     expect(calls.some((c) => c.path === '/open-url')).toBe(false)
     await user.click(link)
     await waitFor(() =>
-      expect(calls.find((c) => c.path === '/open-url')?.body).toEqual({ url: 'https://github.com/org/api/pull/1' }),
+      expect(calls.find((c) => c.path === '/open-url')?.body).toEqual({ url: 'https://github.com/org/api/pull/1', tab: false }),
     )
   })
 })

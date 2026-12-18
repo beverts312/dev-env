@@ -53,6 +53,10 @@ export type Workspace = {
   description: string
   repos: string[]
   extra_dirs: string[]
+  // default, or web: browser panes on the notes directory, with no terminals
+  type?: 'default' | 'web'
+  left_pane?: string[]
+  right_pane?: string[]
   issue_name?: string
   // set when the primary issue isn't the one the workspace is named for
   primary_issue?: string
@@ -362,7 +366,7 @@ export const api = {
   openWorkspace: (name: string) => request<Done>('POST', `/workspaces/${segment(name)}/open`),
   shortcuts: () => request<{ shortcuts: Shortcut[]; error: string | null }>('GET', '/shortcuts'),
   runShortcut: (name: string) => request<Done>('POST', `/shortcuts/${segment(name)}/run`),
-  openUrl: (url: string) => request<Done>('POST', '/open-url', { url }),
+  openUrl: (url: string, tab = false) => request<Done>('POST', '/open-url', { url, tab }),
   openNotes: () => request<Done>('POST', '/notes/vscode'),
   openConfigs: () => request<Done>('POST', '/configs/vscode'),
   openObsidian: () => request<Done>('POST', '/obsidian/open'),
@@ -377,6 +381,9 @@ export const api = {
     extra_dirs: string
     description: string
     issue_name: string
+    type?: 'default' | 'web'
+    left_pane?: string[]
+    right_pane?: string[]
   }) => request<Done>('POST', '/workspaces', fields),
   linkWorkspace: (name: string, key: string) =>
     request<Done>('POST', `/workspaces/${segment(name)}/link`, { key }),
@@ -390,6 +397,8 @@ export const api = {
     primary_issue: string
     issues: string[]
     urls: string[]
+    left_pane?: string[]
+    right_pane?: string[]
   }) => request<Done>('PUT', `/workspaces/${segment(name)}`, fields),
   workspaceSessions: (name: string) =>
     request<{ sessions: ClaudeSession[] }>('GET', `/workspaces/${segment(name)}/sessions`),
