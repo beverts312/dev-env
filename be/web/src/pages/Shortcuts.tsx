@@ -293,9 +293,10 @@ function PrListCompact({
   )
 }
 
-// A titled section of the dock that folds away, open to begin with. Folded, it's just its title.
+// A titled section of the dock that folds away, open to begin with, and remembered across refreshes. Folded, it's just its title.
 function DockSection({ title, aside, children }: { title: string; aside?: ReactNode; children: ReactNode }) {
-  const [open, setOpen] = useState(true)
+  const [folded, setFolded] = usePersistent(`be.dock.folded.${title}`, false)
+  const open = !folded
   const Chevron = open ? ChevronDown : ChevronRight
   return (
     <div className="mt-1 flex flex-col gap-1">
@@ -304,7 +305,7 @@ function DockSection({ title, aside, children }: { title: string; aside?: ReactN
           type="button"
           aria-expanded={open}
           aria-label={`${open ? 'collapse' : 'expand'} ${title}`}
-          onClick={() => setOpen(!open)}
+          onClick={() => setFolded(open)}
           className="flex items-center gap-1 text-left font-semibold text-muted-foreground hover:text-foreground"
         >
           <Chevron className="size-3.5" aria-hidden />
