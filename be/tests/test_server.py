@@ -532,6 +532,21 @@ def test_edit_workspace_short_name(serve, tmp_path, monkeypatch):
     assert "short_name" not in ws.workspace_details(root)
 
 
+def test_edit_workspace_group(serve, tmp_path):
+    c, _, _, _ = serve
+    spaces = tmp_path / "spaces"
+    root = spaces / "proj"
+    root.mkdir(parents=True)
+    config.set_value("ws.dir", str(spaces))
+    config.set_value("work_org", "acme")
+    c.put("/api/workspaces/proj", json={"group": " work "})
+    assert ws.workspace_details(root)["group"] == "work"
+    c.put("/api/workspaces/proj", json={})
+    assert ws.workspace_details(root)["group"] == "work"
+    c.put("/api/workspaces/proj", json={"group": ""})
+    assert "group" not in ws.workspace_details(root)
+
+
 def test_workspace_sessions(serve, tmp_path, monkeypatch):
     c, _, _, _ = serve
     spaces = tmp_path / "spaces"

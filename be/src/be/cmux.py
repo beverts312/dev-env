@@ -190,13 +190,15 @@ def new_workspace(
     """Open a workspace named name in cwd, showing layout (see build_layout) or running command.
 
     The layout's panes are made by splitting, so a leaf's cwd and command are typed into its
-    shell. It goes in the workspace group called group, if given. Returns the workspace id.
+    shell. It goes in the workspace group called group, or else in the cmux.group setting's.
+    Returns the workspace id.
     """
     args = ["workspace", "create", "--name", name, "--cwd", cwd]
     if focus:
         args.append("--focus")
     created = run_json(cmux, args, f"open cmux workspace {name}")
     workspace = created["workspace_id"]
+    group = group or config.resolve("cmux.group")[0]
     if group:
         run_json(cmux, ["workspace", "group", ensure_group(cmux, group), "add", "--workspace", workspace], f"add {name} to {group}")
     if layout is None:

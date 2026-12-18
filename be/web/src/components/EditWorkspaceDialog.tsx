@@ -29,6 +29,7 @@ export function EditWorkspaceDialog({ workspace, onClose }: { workspace: Workspa
   const [extraDirs, setExtraDirs] = useState(workspace.extra_dirs.join(', '))
   const [description, setDescription] = useState(workspace.description)
   const [shortName, setShortName] = useState(workspace.short_name ?? '')
+  const [group, setGroup] = useState(workspace.group ?? '')
   const [primary, setPrimary] = useState(workspace.primary_issue ?? '')
   const [urls, setUrls] = useState(workspace.urls ?? [])
   const web = workspace.type === 'web'
@@ -45,7 +46,7 @@ export function EditWorkspaceDialog({ workspace, onClose }: { workspace: Workspa
 
   const submit = (e: FormEvent) => {
     e.preventDefault()
-    edit.mutate([workspace.dir, { repos: repos.join(','), extra_dirs: extraDirs, description, short_name: shortName, primary_issue: primary, issues, urls, ...(web ? { left_pane: leftPane, right_pane: rightPane } : {}) }], { onSuccess: onClose })
+    edit.mutate([workspace.dir, { repos: repos.join(','), extra_dirs: extraDirs, description, short_name: shortName, group, primary_issue: primary, issues, urls, ...(web ? { left_pane: leftPane, right_pane: rightPane } : {}) }], { onSuccess: onClose })
   }
 
   return (
@@ -95,6 +96,13 @@ export function EditWorkspaceDialog({ workspace, onClose }: { workspace: Workspa
                 value={shortName}
                 placeholder="shown in the dock instead of the name"
                 onChange={(e) => setShortName(e.target.value)}
+              />
+            </Field>
+            <Field label="group">
+              <Input
+                value={group}
+                placeholder="cmux group, instead of the cmux.group setting"
+                onChange={(e) => setGroup(e.target.value)}
               />
             </Field>
             <Field label="description">

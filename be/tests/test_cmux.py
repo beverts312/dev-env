@@ -119,9 +119,18 @@ def test_new_workspace_without_layout_runs_command(fake_cmux):
     assert cmux.new_workspace("cmux", "proj", "/work", command="claude") == "ws_2"
     assert words(calls) == [
         ["workspace", "create", "--name", "proj", "--cwd", "/work", "--focus"],
+        ["workspace", "group", "create", "--name", "ws", "--reuse"],
+        ["workspace", "group", "grp_1", "add", "--workspace", "ws_2"],
         ["tab", "tab_2", "rename", "claude"],
         ["terminal", "term_2", "send", "--text", "claude", "--wait", "none"],
     ]
+
+
+def test_new_workspace_group_comes_from_config(fake_cmux, monkeypatch):
+    calls, _ = fake_cmux
+    monkeypatch.setenv("BE_CMUX_GROUP", "work")
+    cmux.new_workspace("cmux", "proj", "/work", command="claude")
+    assert ["workspace", "group", "create", "--name", "work", "--reuse"] in words(calls)
 
 
 def test_new_workspace_builds_the_layout_tree(fake_cmux):

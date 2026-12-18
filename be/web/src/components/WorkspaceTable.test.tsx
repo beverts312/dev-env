@@ -44,6 +44,7 @@ describe('WorkspaceTable', () => {
         extra_dirs: '',
         description: '',
         short_name: '',
+        group: '',
         primary_issue: '',
         issues: [],
         urls: [],

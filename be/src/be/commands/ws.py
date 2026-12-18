@@ -237,10 +237,10 @@ def open_root(root: Path, model: str | None = None, window: str | None = None) -
     details = workspace_details(root)
     if details["type"] == "web":
         layout = build_web_layout(details.get("left_pane", []), details.get("right_pane", []))
-        cmux.new_workspace(binary, name, str(notes_dir()), layout=layout)
+        cmux.new_workspace(binary, name, str(notes_dir()), layout=layout, group=details.get("group"))
         return
     layout = build_layout(root, [Path(d) for d in details["extra_dirs"]], model or "", workspace_links(root))
-    cmux.new_workspace(binary, name, str(root), layout=layout)
+    cmux.new_workspace(binary, name, str(root), layout=layout, group=details.get("group"))
 
 
 def start_work(root: Path, key: str, model: str | None = None, window: str | None = None) -> None:
@@ -395,6 +395,8 @@ def workspace_details(root: Path) -> dict:
         details["issue_name"] = manifest["issue_name"]
     if manifest.get("short_name"):
         details["short_name"] = manifest["short_name"]
+    if manifest.get("group"):
+        details["group"] = manifest["group"]
     if manifest.get("primary_issue"):
         details["primary_issue"] = manifest["primary_issue"]
     if manifest.get("issues"):
@@ -457,6 +459,18 @@ def clean_urls(urls: list[str]) -> list[str]:
         if url not in clean:
             clean.append(url)
     return clean
+
+
+def set_group(root: Path, group: str) -> None:
+    """Save the cmux workspace group this workspace opens in, overriding cmux.group; an empty one clears it.
+    It applies the next time the workspace is opened."""
+    manifest = read_manifest(root) or {"name": root.name}
+    group = group.strip()
+    if group:
+        manifest["group"] = group
+    else:
+        manifest.pop("group", None)
+    (root / MANIFEST).write_text(yaml.safe_dump(manifest, sort_keys=False))
 
 
 def set_short_name(root: Path, short_name: str) -> None:

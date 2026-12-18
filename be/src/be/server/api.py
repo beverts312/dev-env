@@ -709,6 +709,8 @@ class EditedWorkspace(BaseModel):
     urls: list[str] | None = None
     # what the dock calls it, saved when given; empty clears it
     short_name: str | None = None
+    # the cmux group it opens in instead of cmux.group, saved when given; empty clears it
+    group: str | None = None
     # a web workspace's tabs in each pane, saved when given
     left_pane: list[str] | None = None
     right_pane: list[str] | None = None
@@ -733,6 +735,8 @@ def edit_workspace(name: str, body: EditedWorkspace, request: Request) -> dict:
                 ws.set_panes(root, body.left_pane, body.right_pane)
             if body.short_name is not None:
                 ws.set_short_name(root, body.short_name)
+            if body.group is not None:
+                ws.set_group(root, body.group)
             done = ws.edit_workspace(root, body.repos.strip(), body.extra_dirs.strip(), body.description.strip(), org)
             if body.primary_issue is not None or body.issues is not None:
                 manifest = ws.read_manifest(root)
