@@ -30,6 +30,7 @@ def setup_logging() -> None:
     """Log to the terminal without timestamps, and to the log file with them."""
     console = logging.StreamHandler(sys.stdout)
     console.setFormatter(logging.Formatter("%(levelname)s %(name)s: %(message)s"))
+    console.addFilter(lambda record: record.name != "be.requests")
     handlers: list[logging.Handler] = [console]
     path = log_file()
     try:

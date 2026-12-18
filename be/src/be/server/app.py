@@ -18,6 +18,8 @@ from be.server import mcp, refresh
 from be.server.api import ActionFailed, State, router
 
 log = logging.getLogger(__name__)
+# request lines go to the log file only (see setup_logging)
+request_log = logging.getLogger("be.requests")
 
 # where `pnpm build` in be/web puts the app
 STATIC = Path(__file__).parent / "static"
@@ -51,7 +53,7 @@ def create_app(state: State | None = None, static: Path | None = STATIC, host: s
         start = time.monotonic()
         response = await call_next(request)
         query = f"?{request.url.query}" if request.url.query else ""
-        log.info(
+        request_log.info(
             "%s %s%s %d (%.0f ms)",
             request.method,
             request.url.path,
