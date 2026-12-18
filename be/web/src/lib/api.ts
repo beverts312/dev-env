@@ -374,6 +374,7 @@ export const api = {
   repos: () => request<{ repos: string[]; error: string | null }>('GET', '/repos'),
   newSession: (root: FolderRoot, folder: string) =>
     request<Done>('POST', `/${root}/folders/${segment(folder)}/claude`),
+  assignIssue: (key: string) => request<Done>('POST', `/jira/${segment(key)}/assign`),
   openVscode: (name: string) => request<Done>('POST', `/workspaces/${segment(name)}/vscode`),
   createWorkspace: (fields: {
     name: string

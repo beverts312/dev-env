@@ -402,3 +402,36 @@ def test_jira_ls_creates_workspace_end_to_end(tmp_path, monkeypatch):
     assert manifest["issue_name"] == "Whole"
     assert manifest["description"] == "big work"
     assert calls[0]["name"] == "Whole"
+
+
+def test_assign_to_me(monkeypatch):
+    configure(
+        ("jira.url", "https://x.atlassian.net"),
+        ("jira.email", "me@x.com"),
+        ("jira.token", "tok"),
+    )
+    seen = []
+    assignee = [None]
+
+    def urlopen(request, timeout):
+        seen.append((request.get_method(), request.full_url, request.data))
+        if request.full_url.endswith("/myself"):
+            return io.BytesIO(json.dumps({"accountId": "abc", "displayName": "Me"}).encode())
+        if request.get_method() == "PUT":
+            return io.BytesIO(b"")
+        return io.BytesIO(json.dumps({"fields": {"assignee": assignee[0]}}).encode())
+
+    monkeypatch.setattr(urllib.request, "urlopen", urlopen)
+    assert jira.assign_to_me("ACME-1") == "Me"
+    assert seen[-1] == (
+        "PUT",
+        "https://x.atlassian.net/rest/api/3/issue/ACME-1/assignee",
+        b'{"accountId": "abc"}',
+    )
+
+    # someone has it, so nothing is changed
+    assignee[0] = {"displayName": "Sam"}
+    seen.clear()
+    with pytest.raises(jira.JiraError, match="already assigned to Sam"):
+        jira.assign_to_me("ACME-1")
+    assert all(method == "GET" for method, _, _ in seen)

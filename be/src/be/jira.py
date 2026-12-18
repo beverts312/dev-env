@@ -40,8 +40,9 @@ def issue_url(key: str) -> str:
     return f"{site_url()}/browse/{key}"
 
 
-def get_json(path: str, not_found: str = "") -> object:
-    """GET path from the Jira REST API; not_found is appended to a 404 error."""
+def get_json(path: str, not_found: str = "", method: str = "GET", body: dict | None = None) -> object:
+    """Call path on the Jira REST API (GET unless method says); not_found is appended to a 404 error.
+    Returns {} for an empty response, such as a 204."""
     url, _ = config.resolve("jira.url")
     email, _ = config.resolve("jira.email")
     token, _ = config.resolve("jira.token")
@@ -50,11 +51,14 @@ def get_json(path: str, not_found: str = "") -> object:
     auth = base64.b64encode(f"{email}:{token}".encode()).decode()
     request = urllib.request.Request(
         f"{url.rstrip('/')}{path}",
-        headers={"Authorization": f"Basic {auth}", "Accept": "application/json"},
+        headers={"Authorization": f"Basic {auth}", "Accept": "application/json", "Content-Type": "application/json"},
+        method=method,
+        data=json.dumps(body).encode() if body is not None else None,
     )
     try:
         with urllib.request.urlopen(request, timeout=10) as response:
-            return json.load(response)
+            raw = response.read()
+            return json.loads(raw) if raw.strip() else {}
     except urllib.error.HTTPError as e:
         hint = f"; {not_found}" if e.code == 404 and not_found else ""
         raise JiraError(f"HTTP {e.code} from {url}{hint}") from None
@@ -74,6 +78,20 @@ def issue_summary(key: str) -> str:
     if not isinstance(summary, str) or not summary:
         raise JiraError(f"no summary in the response for {key}")
     return summary
+
+
+def assign_to_me(key: str) -> str:
+    """Assign the issue to you if nobody has it, and return your display name; JiraError if it's taken."""
+    path = f"/rest/api/3/issue/{urllib.parse.quote(key)}"
+    issue = get_json(f"{path}?fields=assignee", not_found="the issue is missing or the token was rejected")
+    current = ((issue.get("fields") or {}).get("assignee") or {}) if isinstance(issue, dict) else {}
+    if current:
+        raise JiraError(f"{key} is already assigned to {current.get('displayName') or 'someone'}")
+    me = get_json("/rest/api/3/myself")
+    if not isinstance(me, dict) or not me.get("accountId"):
+        raise JiraError("could not tell who you are in Jira")
+    get_json(f"{path}/assignee", method="PUT", body={"accountId": me["accountId"]})
+    return me.get("displayName") or ""
 
 
 IN_PROGRESS_JQL = 'assignee = currentUser() AND statusCategory = "In Progress" ORDER BY updated DESC'

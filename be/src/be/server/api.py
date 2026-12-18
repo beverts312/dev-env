@@ -822,6 +822,38 @@ def delete_session(name: str, session_id: str, request: Request) -> dict:
     return {"message": f"deleted {session['title']}"}
 
 
+def mark_assigned(issues: list[dict], key: str, name: str) -> bool:
+    """Set key's assignee to name in the nested issues, as assigned to you; whether it was there."""
+    for issue in issues:
+        if issue["key"] == key:
+            issue["assignee"], issue["mine"] = name, True
+            return True
+        if mark_assigned(issue.get("children") or [], key, name):
+            return True
+    return False
+
+
+@router.post("/jira/{key}/assign")
+def assign_issue(key: str, request: Request) -> dict:
+    """Assign the issue to you when it has no assignee, and show that in the kept Jira tree."""
+    key = key.strip().upper()
+    if not jira.ISSUE_KEY.fullmatch(key):
+        raise HTTPException(400, f"{key!r} is not an issue key")
+    s = state(request)
+    with s.lock:
+        try:
+            name = jira.assign_to_me(key)
+        except jira.JiraError as e:
+            log.warning("assigning %s failed: %s", key, e)
+            raise ActionFailed(f"{key}: {e}") from e
+        s.sync("jira")
+        tree = s.loaded.get("jira")
+        if isinstance(tree, list) and mark_assigned(tree, key, name):
+            s.persist("jira")
+    log.info("assigned %s to %s", key, name)
+    return {"message": f"assigned {key} to you"}
+
+
 class CloudIssue(BaseModel):
     text: str
 

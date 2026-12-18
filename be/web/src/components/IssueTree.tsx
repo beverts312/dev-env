@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router'
-import { ChevronRight, Code, FolderOpen, FolderPlus, GitPullRequest, GitPullRequestDraft, Play, Plus, RefreshCw } from 'lucide-react'
+import { ChevronRight, Code, UserPlus, FolderOpen, FolderPlus, GitPullRequest, GitPullRequestDraft, Play, Plus, RefreshCw } from 'lucide-react'
 
 import { CloudIssueDialog } from '@/components/CloudIssueDialog'
 import { MultiFilter } from '@/components/MultiFilter'
@@ -126,6 +126,7 @@ export function IssueList({ shown }: { shown: ShownIssue[] }) {
   const open = useAction(api.openWorkspace)
   const start = useAction(api.startWork)
   const vscode = useAction(api.openVscode)
+  const assign = useAction(api.assignIssue, ['jira'])
 
   const toggle = (key: string, on: boolean) =>
     setClosed((prev) => (on ? prev.filter((k) => k !== key) : [...prev.filter((k) => k !== key), key]))
@@ -135,6 +136,7 @@ export function IssueList({ shown }: { shown: ShownIssue[] }) {
   }
   const startIssue = (issue: Issue) => start.mutate([issue.workspace, issue.key])
   const codeIssue = (issue: Issue) => vscode.mutate([issue.workspace])
+  const assignIssue = (issue: Issue) => assign.mutate([issue.key])
 
   return (
     <>
@@ -149,6 +151,7 @@ export function IssueList({ shown }: { shown: ShownIssue[] }) {
             onOpen={openIssue}
             onStart={startIssue}
             onCode={codeIssue}
+            onAssign={assignIssue}
           />
         ))}
       </ul>
@@ -172,6 +175,7 @@ function IssueNode({
   onOpen,
   onStart,
   onCode,
+  onAssign,
   parentKey,
 }: {
   node: ShownIssue
@@ -181,12 +185,14 @@ function IssueNode({
   onOpen: (issue: Issue) => void
   onStart: (issue: Issue) => void
   onCode: (issue: Issue) => void
+  onAssign: (issue: Issue) => void
   parentKey?: string
 }) {
   const { issue, context, children } = node
   const isOpen = !closed.includes(issue.key)
   const nested = children.length > 0 || issue.prs.length > 0
   const top = depth === 0
+  const unassigned = !issue.mine && !issue.assignee
   const startable = issue.mine && issue.category === 'new' && !!issue.workspace
   const reveal = 'shrink-0 opacity-0 group-hover:opacity-100 group-data-[selected=true]:opacity-100 focus-visible:opacity-100'
   return (
@@ -250,14 +256,20 @@ function IssueNode({
         ) : (
           top && issue.parent && <span className="shrink-0 text-xs text-muted-foreground">in {issue.parent}</span>
         )}
+        {unassigned && (
+          <Button variant="ghost" size="xs" className={cn('ml-auto', reveal)} onClick={() => onAssign(issue)}>
+            <UserPlus />
+            assign to me
+          </Button>
+        )}
         {startable && (
-          <Button variant="ghost" size="xs" className={cn('ml-auto', reveal)} onClick={() => onStart(issue)}>
+          <Button variant="ghost" size="xs" className={cn(!unassigned && 'ml-auto', reveal)} onClick={() => onStart(issue)}>
             <Play />
             start work
           </Button>
         )}
         {issue.workspace && (
-          <Button variant="ghost" size="xs" className={cn(!startable && 'ml-auto', reveal)} onClick={() => onCode(issue)}>
+          <Button variant="ghost" size="xs" className={cn(!startable && !unassigned && 'ml-auto', reveal)} onClick={() => onCode(issue)}>
             <Code />
             vscode
           </Button>
@@ -266,7 +278,7 @@ function IssueNode({
           variant="ghost"
           size="xs"
           data-nav-primary
-          className={cn(!startable && !issue.workspace && 'ml-auto', reveal)}
+          className={cn(!startable && !unassigned && !issue.workspace && 'ml-auto', reveal)}
           onClick={() => onOpen(issue)}
         >
           {issue.workspace ? <FolderOpen /> : <FolderPlus />}
@@ -285,6 +297,7 @@ function IssueNode({
               onOpen={onOpen}
               onStart={onStart}
               onCode={onCode}
+              onAssign={onAssign}
               parentKey={issue.key}
             />
           ))}
