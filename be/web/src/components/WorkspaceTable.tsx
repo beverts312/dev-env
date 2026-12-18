@@ -110,7 +110,7 @@ export function WorkspaceTable() {
                   </Link>
                 </TableCell>
                 <TableCell>
-                  <AgentCell agent={agents[w.issue_name || w.dir]} />
+                  <AgentCell agent={agents[w.short_name || w.issue_name || w.dir]} />
                 </TableCell>
                 <TableCell className="max-w-56 truncate text-muted-foreground">
                   {w.issues?.length ? <span className="mr-1 font-mono text-xs">{w.issues.join(', ')}</span> : null}

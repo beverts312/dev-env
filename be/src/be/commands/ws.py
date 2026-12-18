@@ -217,6 +217,12 @@ def open_obsidian(vault: Path) -> None:
         raise click.ClickException(f"could not open Obsidian: {(result.stderr or result.stdout).strip()}")
 
 
+def cmux_name(root: Path) -> str:
+    """What cmux calls root's workspace: its short name, else its issue's name, else its directory's."""
+    manifest = read_manifest(root)
+    return manifest.get("short_name") or manifest.get("issue_name") or root.name
+
+
 def open_root(root: Path, model: str | None = None, window: str | None = None) -> None:
     """Open root's workspace in cmux, or switch to it if it is already open."""
     if not root.is_dir():
@@ -224,7 +230,7 @@ def open_root(root: Path, model: str | None = None, window: str | None = None) -
     if not model:
         model, _ = config.resolve("claude.model")
     binary = cmux.start()
-    name = read_manifest(root).get("issue_name") or root.name
+    name = cmux_name(root)
     if cmux.focus_existing(binary, name):
         return
     details = workspace_details(root)
@@ -253,7 +259,7 @@ def claude_pane(root: Path, cwd: Path, extra: list[str], model: str | None, wind
         model, _ = config.resolve("claude.model")
     open_root(root, model, window)
     binary = cmux.start()
-    name = read_manifest(root).get("issue_name") or root.name
+    name = cmux_name(root)
     workspace = cmux.find_workspace(binary, name)
     if workspace is None:
         raise click.ClickException(f"could not find the open cmux workspace {name}")
@@ -453,7 +459,9 @@ def clean_urls(urls: list[str]) -> list[str]:
 
 
 def set_short_name(root: Path, short_name: str) -> None:
-    """Save the short name the dock shows for the workspace; an empty one clears it."""
+    """Save the short name the dock and cmux show for the workspace; an empty one clears it. A cmux
+    workspace that's open under the old name is renamed, when cmux is running."""
+    before = cmux_name(root)
     manifest = read_manifest(root) or {"name": root.name}
     short_name = short_name.strip()
     if short_name:
@@ -461,6 +469,17 @@ def set_short_name(root: Path, short_name: str) -> None:
     else:
         manifest.pop("short_name", None)
     (root / MANIFEST).write_text(yaml.safe_dump(manifest, sort_keys=False))
+    after = cmux_name(root)
+    if after == before:
+        return
+    try:
+        binary = cmux.find_cmux()
+        if cmux.cmux_ready(binary):
+            workspace = cmux.find_workspace(binary, before)
+            if workspace:
+                cmux.run_json(binary, ["workspace", workspace, "rename", after], f"rename cmux workspace {before}")
+    except click.ClickException as e:
+        click.echo(f"could not rename cmux workspace {before}: {e.format_message()}", err=True)
 
 
 def set_urls(root: Path, urls: list[str]) -> None:
@@ -569,7 +588,7 @@ def sync_task_status(binary: str, entries: list[Path]) -> dict[str, str]:
     open_names = cmux.open_workspaces(binary)
     keys = {}
     for entry in entries:
-        name = read_manifest(entry).get("issue_name") or entry.name
+        name = cmux_name(entry)
         key = issue_key(entry.name)
         if key and name in open_names:
             keys[key] = name

@@ -510,8 +510,13 @@ def test_edit_workspace(serve, tmp_path, monkeypatch):
     assert len(edits) == 2
 
 
-def test_edit_workspace_short_name(serve, tmp_path):
+def test_edit_workspace_short_name(serve, tmp_path, monkeypatch):
     c, _, _, _ = serve
+    renames = []
+    monkeypatch.setattr(cmux, "find_cmux", lambda: "cmux")
+    monkeypatch.setattr(cmux, "cmux_ready", lambda binary: True)
+    monkeypatch.setattr(cmux, "find_workspace", lambda binary, title: "ws_1" if title == "proj" else None)
+    monkeypatch.setattr(cmux, "run_json", lambda binary, args, what: renames.append(args))
     spaces = tmp_path / "spaces"
     root = spaces / "proj"
     root.mkdir(parents=True)
@@ -519,6 +524,8 @@ def test_edit_workspace_short_name(serve, tmp_path):
     config.set_value("work_org", "acme")
     c.put("/api/workspaces/proj", json={"short_name": " pj "})
     assert ws.workspace_details(root)["short_name"] == "pj"
+    # the open cmux workspace took the new name
+    assert renames == [["workspace", "ws_1", "rename", "pj"]]
     c.put("/api/workspaces/proj", json={})
     assert ws.workspace_details(root)["short_name"] == "pj"
     c.put("/api/workspaces/proj", json={"short_name": ""})
@@ -1592,3 +1599,13 @@ def test_logs_have_timestamps_only_in_the_file(capsys):
         for h in logging.getLogger().handlers[:]:
             logging.getLogger().removeHandler(h)
             h.close()
+
+
+def test_cmux_name_prefers_short_name(tmp_path):
+    root = tmp_path / "ADC-1-thing"
+    root.mkdir()
+    assert ws.cmux_name(root) == "ADC-1-thing"
+    ws.write_manifest(root, "", [], "The thing")
+    assert ws.cmux_name(root) == "The thing"
+    (root / ws.MANIFEST).write_text((root / ws.MANIFEST).read_text() + "short_name: thing\n")
+    assert ws.cmux_name(root) == "thing"
