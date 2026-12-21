@@ -87,9 +87,7 @@ export function WorkspaceTable() {
               <TableHead>name</TableHead>
               <TableHead>agent</TableHead>
               <TableHead>issue</TableHead>
-              <TableHead>description</TableHead>
               <TableHead>repos</TableHead>
-              <TableHead>extra</TableHead>
               <TableHead />
             </TableRow>
           </TableHeader>
@@ -108,15 +106,15 @@ export function WorkspaceTable() {
                   <Link to={`/workspaces/${encodeURIComponent(w.dir)}`} className="hover:underline" onClick={(e) => e.stopPropagation()}>
                     {w.dir}
                   </Link>
+                  {w.short_name && <div className="text-xs font-normal text-muted-foreground">{w.short_name}</div>}
                 </TableCell>
                 <TableCell>
                   <AgentCell agent={agents[w.short_name || w.issue_name || w.dir]} />
                 </TableCell>
-                <TableCell className="max-w-56 truncate text-muted-foreground">
+                <TableCell className="max-w-56 whitespace-normal text-muted-foreground">
                   {w.issues?.length ? <span className="mr-1 font-mono text-xs">{w.issues.join(', ')}</span> : null}
                   {w.issue_name}
                 </TableCell>
-                <TableCell className="max-w-72 truncate text-muted-foreground">{w.description}</TableCell>
                 <TableCell>
                   <div className="flex flex-wrap gap-1">
                     {w.repos.map((r) => {
@@ -130,7 +128,6 @@ export function WorkspaceTable() {
                     })}
                   </div>
                 </TableCell>
-                <TableCell className="text-xs text-muted-foreground">{w.extra_dirs.join(', ')}</TableCell>
                 <TableCell className="text-right whitespace-nowrap">
                   <Button
                     size="xs"
