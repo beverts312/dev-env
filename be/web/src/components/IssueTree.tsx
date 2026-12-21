@@ -3,6 +3,7 @@ import { Link } from 'react-router'
 import { ChevronRight, Code, UserPlus, FolderOpen, FolderPlus, GitPullRequest, GitPullRequestDraft, Play, Plus, RefreshCw } from 'lucide-react'
 
 import { CloudIssueDialog } from '@/components/CloudIssueDialog'
+import { ExtLink } from '@/components/ExtLink'
 import { MultiFilter } from '@/components/MultiFilter'
 import { SectionState, TableSection } from '@/components/TableSection'
 import { WorkspaceDialog } from '@/components/WorkspaceDialog'
@@ -226,15 +227,14 @@ function IssueNode({
         ) : (
           <span className="size-6 shrink-0" />
         )}
-        <a
+        <ExtLink
           data-nav-link
           href={issue.url}
-          target="_blank"
-          rel="noreferrer"
-          className="shrink-0 font-mono text-xs text-primary hover:underline"
+          tab
+          className="-mx-1 shrink-0 rounded px-1 py-0.5 font-mono text-xs text-primary hover:bg-accent hover:underline"
         >
           {issue.key}
-        </a>
+        </ExtLink>
         <span className="shrink-0 text-xs text-muted-foreground">{issue.type}</span>
         <Badge variant="secondary" className={cn('shrink-0', STATUS_STYLES[issue.category])}>
           {issue.status}
@@ -324,15 +324,14 @@ function PrLeaf({ pr, depth, dim, parentKey }: { pr: Pr; depth: number; dim: boo
         <span className="flex size-6 shrink-0 items-center justify-center text-muted-foreground">
           <Icon className="size-3.5" />
         </span>
-        <a
+        <ExtLink
           data-nav-link
           href={pr.url}
-          target="_blank"
-          rel="noreferrer"
-          className="shrink-0 font-mono text-xs text-primary hover:underline"
+          tab
+          className="-mx-1 shrink-0 rounded px-1 py-0.5 font-mono text-xs text-primary hover:bg-accent hover:underline"
         >
           {prName(pr)}
-        </a>
+        </ExtLink>
         <Badge variant="secondary" className={cn('shrink-0', CHECK_STYLES[pr.checks])}>
           {pr.checks}
         </Badge>

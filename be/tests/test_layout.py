@@ -196,6 +196,21 @@ def test_saved_urls_become_more_tabs_and_must_be_web_links(tmp_path, monkeypatch
     assert len(ws.workspace_links(tmp_path)) == 1
 
 
+def test_saved_urls_can_have_titles(tmp_path, monkeypatch):
+    from be import config
+
+    monkeypatch.setattr(config, "resolve", lambda name: ("http://be", "default"))
+    ws.write_manifest(tmp_path, "", [])
+    ws.set_urls(tmp_path, ["https://a.test/x", "http://b.test"], {"https://a.test/x": " Runbook ", "http://b.test": " ", "http://gone.test": "x"})
+    assert ws.read_manifest(tmp_path)["url_titles"] == {"https://a.test/x": "Runbook"}
+    assert ws.workspace_links(tmp_path)[1:] == [("Runbook", "https://a.test/x"), ("b.test", "http://b.test")]
+    # without titles the saved ones stay, for the urls that remain
+    ws.set_urls(tmp_path, ["https://a.test/x"])
+    assert ws.read_manifest(tmp_path)["url_titles"] == {"https://a.test/x": "Runbook"}
+    ws.set_urls(tmp_path, [])
+    assert "url_titles" not in ws.read_manifest(tmp_path)
+
+
 def test_web_layout_has_a_pane_per_side_and_no_terminals():
     layout = ws.build_web_layout(["https://a.com/x", "https://b.com"], ["https://c.com"])
     left, right = layout["children"]

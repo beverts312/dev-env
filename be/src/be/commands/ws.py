@@ -290,21 +290,26 @@ LINK_WORKSPACE = "general"
 
 
 def open_url(url: str, tab: bool = False) -> str:
-    """Open url in a new browser pane of the general workspace, or with tab as a new tab in its
-    leftmost pane, and switch to it. Returns the workspace's name."""
+    """Open url in a new browser pane of the workspace cmux is showing (LINK_WORKSPACE when none is),
+    or with tab as a new tab in its leftmost pane, without switching workspaces. Returns the
+    workspace's name."""
     parts = urllib.parse.urlsplit(url)
     if parts.scheme not in ("http", "https") or not parts.netloc:
         raise click.ClickException(f"{url} is not an http or https link")
     binary = cmux.start()
-    workspace = cmux.find_workspace(binary, LINK_WORKSPACE)
-    if workspace is None:
-        raise click.ClickException(f"no cmux workspace named {LINK_WORKSPACE} is open")
+    found = cmux.focused_workspace(binary)
+    if found is None:
+        workspace = cmux.find_workspace(binary, LINK_WORKSPACE)
+        if workspace is None:
+            raise click.ClickException(f"no cmux workspace named {LINK_WORKSPACE} is open")
+        found = (workspace, LINK_WORKSPACE)
+    workspace, name = found
     if tab:
         cmux.new_browser_tab(binary, cmux.leftmost_pane(binary, workspace), url)
     else:
         cmux.new_browser_pane(binary, workspace, url)
-    cmux.show_workspace(binary, workspace)
-    return LINK_WORKSPACE
+    cmux.raise_cmux()
+    return name
 
 
 def run_in_general(command: str, cwd: str) -> str:
@@ -403,6 +408,8 @@ def workspace_details(root: Path) -> dict:
         details["issues"] = manifest["issues"]
     if manifest.get("urls"):
         details["urls"] = manifest["urls"]
+    if manifest.get("url_titles"):
+        details["url_titles"] = manifest["url_titles"]
     return details
 
 
@@ -497,17 +504,26 @@ def set_short_name(root: Path, short_name: str) -> None:
         click.echo(f"could not rename cmux workspace {before}: {e.format_message()}", err=True)
 
 
-def set_urls(root: Path, urls: list[str]) -> None:
+def set_urls(root: Path, urls: list[str], titles: dict[str, str] | None = None) -> None:
     """Save the links root's workspace opens as extra browser tabs, without duplicates.
 
-    Each must be an http or https URL, or nothing is saved.
+    Each must be an http or https URL, or nothing is saved. titles maps a url to the title shown for
+    it, when given; blank ones, and ones for urls no longer saved, are dropped. Without titles the
+    saved ones are kept for the urls that remain.
     """
     clean = clean_urls(urls)
     manifest = read_manifest(root) or {"name": root.name, "description": "", "extra_dirs": []}
+    if titles is None:
+        titles = manifest.get("url_titles") or {}
+    kept = {u: titles[u].strip() for u in clean if (titles.get(u) or "").strip()}
     if clean:
         manifest["urls"] = clean
     else:
         manifest.pop("urls", None)
+    if kept:
+        manifest["url_titles"] = kept
+    else:
+        manifest.pop("url_titles", None)
     (root / MANIFEST).write_text(yaml.safe_dump(manifest, sort_keys=False))
 
 
@@ -700,8 +716,10 @@ def workspace_links(root: Path) -> list[tuple[str, str]]:
     links = [("workspace", f"{(base or '').rstrip('/')}/workspaces/{urllib.parse.quote(root.name, safe='')}")]
     if (root / NOTES).is_file():
         links.append(("notes", (root / NOTES).resolve().as_uri()))
-    for url in read_manifest(root).get("urls") or []:
-        links.append((urllib.parse.urlsplit(url).netloc or url, url))
+    manifest = read_manifest(root)
+    titles = manifest.get("url_titles") or {}
+    for url in manifest.get("urls") or []:
+        links.append((titles.get(url) or urllib.parse.urlsplit(url).netloc or url, url))
     return links
 
 

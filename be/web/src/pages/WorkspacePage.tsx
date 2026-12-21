@@ -3,6 +3,7 @@ import { ArrowLeft, Code, ExternalLink, FolderOpen, MessagesSquare, Pencil } fro
 import { Link, useParams } from 'react-router'
 
 import { EditWorkspaceDialog } from '@/components/EditWorkspaceDialog'
+import { ExtLink } from '@/components/ExtLink'
 import { IssueList, TreeFilters } from '@/components/IssueTree'
 import { SessionsDialog } from '@/components/SessionsDialog'
 import { SectionState, TableSection } from '@/components/TableSection'
@@ -87,9 +88,9 @@ export function WorkspacePage() {
           {workspace.description && <Detail label="description">{workspace.description}</Detail>}
           <Detail label="primary jira">
             {issues?.[0] ? (
-              <a href={issues[0].url} target="_blank" rel="noreferrer" className="font-mono text-primary hover:underline">
+              <ExtLink href={issues[0].url} tab className="-mx-1.5 rounded-md px-1.5 py-0.5 font-mono text-primary hover:bg-accent hover:underline">
                 {issues[0].key}
-              </a>
+              </ExtLink>
             ) : (
               <span className="text-muted-foreground">{workspace.primary_issue || 'none'}</span>
             )}
@@ -118,9 +119,9 @@ export function WorkspacePage() {
             <Detail label="urls">
               <div className="flex flex-col">
                 {workspace.urls.map((u) => (
-                  <a key={u} href={u} target="_blank" rel="noreferrer" className="truncate text-primary hover:underline">
-                    {u}
-                  </a>
+                  <ExtLink key={u} href={u} tab title={u} className="-mx-1.5 truncate rounded-md px-1.5 py-1 text-primary hover:bg-accent hover:underline">
+                    {workspace.url_titles?.[u] || u}
+                  </ExtLink>
                 ))}
               </div>
             </Detail>

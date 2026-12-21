@@ -220,6 +220,20 @@ def find_workspace(cmux: str, title: str) -> str | None:
     return None
 
 
+def focused_workspace(cmux: str) -> tuple[str, str] | None:
+    """The (id, name) of the workspace cmux is showing, if one is."""
+    for workspace in run_json(cmux, ["workspace", "list"], "list cmux workspaces"):
+        if workspace.get("focused") and workspace.get("id"):
+            return workspace["id"], workspace.get("name") or workspace["id"]
+    return None
+
+
+def raise_cmux() -> None:
+    """Bring cmux to the front, unless this was run from inside it."""
+    if not inside():
+        subprocess.run(["open", "-a", "cmux"])
+
+
 def open_workspaces(cmux: str) -> dict[str, str]:
     """Map the name of each open workspace to its id."""
     found = run_json(cmux, ["workspace", "list"], "list cmux workspaces")
@@ -235,8 +249,7 @@ def show_workspace(cmux: str, workspace: str) -> None:
     """Switch to workspace and bring cmux to the front."""
     run_json(cmux, ["workspace", workspace, "focus"], f"switch to cmux workspace {workspace}")
     # focusing a workspace doesn't raise cmux over the app we were run from
-    if not inside():
-        subprocess.run(["open", "-a", "cmux"])
+    raise_cmux()
 
 
 def new_pane(cmux: str, workspace: str, command: str, cwd: str) -> None:

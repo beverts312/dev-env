@@ -68,6 +68,7 @@ export type Workspace = {
   issues?: string[]
   // links opened as extra browser tabs
   urls?: string[]
+  url_titles?: Record<string, string>
 }
 
 // What the coding agents in an open cmux workspace are doing: needs-you is an agent that finished
@@ -403,6 +404,7 @@ export const api = {
     primary_issue: string
     issues: string[]
     urls: string[]
+    url_titles?: Record<string, string>
     short_name?: string
     group?: string
     left_pane?: string[]

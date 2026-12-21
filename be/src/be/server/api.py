@@ -708,6 +708,8 @@ class EditedWorkspace(BaseModel):
     issues: list[str] | None = None
     # the links it opens as extra browser tabs, saved when given
     urls: list[str] | None = None
+    # titles for those links by url, saved with them when given
+    url_titles: dict[str, str] | None = None
     # what the dock calls it, saved when given; empty clears it
     short_name: str | None = None
     # the cmux group it opens in instead of cmux.group, saved when given; empty clears it
@@ -731,7 +733,7 @@ def edit_workspace(name: str, body: EditedWorkspace, request: Request) -> dict:
                     raise HTTPException(400, f"{key!r} is not an issue key")
             if body.urls is not None:
                 # a bad link fails before anything is cloned or deleted
-                ws.set_urls(root, body.urls)
+                ws.set_urls(root, body.urls, body.url_titles)
             if body.left_pane is not None or body.right_pane is not None:
                 ws.set_panes(root, body.left_pane, body.right_pane)
             if body.short_name is not None:

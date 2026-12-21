@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from 'react'
+import { Plus, X } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
 import {
@@ -31,7 +32,12 @@ export function EditWorkspaceDialog({ workspace, onClose }: { workspace: Workspa
   const [shortName, setShortName] = useState(workspace.short_name ?? '')
   const [group, setGroup] = useState(workspace.group ?? '')
   const [primary, setPrimary] = useState(workspace.primary_issue ?? '')
-  const [urls, setUrls] = useState(workspace.urls ?? [])
+  // one row per link, its title and url edited together
+  const [links, setLinks] = useState(() => (workspace.urls ?? []).map((url) => ({ title: workspace.url_titles?.[url] ?? '', url })))
+  const setLink = (i: number, change: Partial<{ title: string; url: string }>) =>
+    setLinks(links.map((l, j) => (j === i ? { ...l, ...change } : l)))
+  const filled = links.filter((l) => l.url.trim())
+  const badLink = filled.some((l) => !normalizeLink(l.url.trim()))
   const web = workspace.type === 'web'
   const [leftPane, setLeftPane] = useState(workspace.left_pane ?? [])
   const [rightPane, setRightPane] = useState(workspace.right_pane ?? [])
@@ -46,7 +52,9 @@ export function EditWorkspaceDialog({ workspace, onClose }: { workspace: Workspa
 
   const submit = (e: FormEvent) => {
     e.preventDefault()
-    edit.mutate([workspace.dir, { repos: repos.join(','), extra_dirs: extraDirs, description, short_name: shortName, group, primary_issue: primary, issues, urls, ...(web ? { left_pane: leftPane, right_pane: rightPane } : {}) }], { onSuccess: onClose })
+    const urls = filled.map((l) => l.url.trim())
+    const urlTitles = Object.fromEntries(filled.filter((l) => l.title.trim()).map((l) => [l.url.trim(), l.title.trim()]))
+    edit.mutate([workspace.dir, { repos: repos.join(','), extra_dirs: extraDirs, description, short_name: shortName, group, primary_issue: primary, issues, urls, url_titles: urlTitles, ...(web ? { left_pane: leftPane, right_pane: rightPane } : {}) }], { onSuccess: onClose })
   }
 
   return (
@@ -88,7 +96,45 @@ export function EditWorkspaceDialog({ workspace, onClose }: { workspace: Workspa
             </Field>
             {!web && (
               <Field label="urls">
-                <ChipInput value={urls} onChange={setUrls} normalize={normalizeLink} label="add a link" />
+                <div className="grid gap-1.5">
+                  {links.map((l, i) => (
+                    <div key={i} className="flex gap-1.5">
+                      <Input
+                        className="w-2/5"
+                        value={l.title}
+                        placeholder="title"
+                        aria-label={`title of link ${i + 1}`}
+                        onChange={(e) => setLink(i, { title: e.target.value })}
+                      />
+                      <Input
+                        value={l.url}
+                        placeholder="https://…"
+                        aria-label={`url of link ${i + 1}`}
+                        aria-invalid={!!l.url.trim() && !normalizeLink(l.url.trim())}
+                        onChange={(e) => setLink(i, { url: e.target.value })}
+                      />
+                      <Button
+                        type="button"
+                        size="icon"
+                        variant="ghost"
+                        aria-label={`remove link ${i + 1}`}
+                        onClick={() => setLinks(links.filter((_, j) => j !== i))}
+                      >
+                        <X />
+                      </Button>
+                    </div>
+                  ))}
+                  <Button
+                    type="button"
+                    size="xs"
+                    variant="outline"
+                    className="justify-self-start"
+                    onClick={() => setLinks([...links, { title: '', url: '' }])}
+                  >
+                    <Plus />
+                    add a link
+                  </Button>
+                </div>
               </Field>
             )}
             <Field label="short name">
@@ -126,7 +172,7 @@ export function EditWorkspaceDialog({ workspace, onClose }: { workspace: Workspa
             <Button type="button" variant="outline" onClick={onClose}>
               cancel
             </Button>
-            <Button type="submit" variant={removed.length ? 'destructive' : 'default'} disabled={edit.isPending}>
+            <Button type="submit" variant={removed.length ? 'destructive' : 'default'} disabled={edit.isPending || badLink}>
               {edit.isPending && added.length ? 'cloning…' : 'save'}
             </Button>
           </DialogFooter>

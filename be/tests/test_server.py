@@ -1381,22 +1381,27 @@ def test_open_url_reports_failure(serve, monkeypatch):
     assert resp.status_code == 422 and "cmux not found" in resp.json()["message"]
 
 
-def _stub_open_url(monkeypatch, workspace="ws_2"):
+def _stub_open_url(monkeypatch, workspace="ws_2", focused=None):
     calls = []
     monkeypatch.setattr(cmux, "start", lambda: "cmux")
+    monkeypatch.setattr(cmux, "focused_workspace", lambda binary: focused)
     monkeypatch.setattr(cmux, "find_workspace", lambda binary, title: workspace if title == "general" else None)
     monkeypatch.setattr(cmux, "new_browser_pane", lambda binary, ws_, url: calls.append(("pane", ws_, url)))
     monkeypatch.setattr(cmux, "show_workspace", lambda binary, ws_: calls.append(("show", ws_)))
+    monkeypatch.setattr(cmux, "raise_cmux", lambda: None)
     return calls
 
 
-def test_open_url_adds_a_browser_pane_to_the_general_workspace(monkeypatch):
+def test_open_url_adds_a_browser_pane_to_the_general_workspace_when_none_is_focused(monkeypatch):
     calls = _stub_open_url(monkeypatch)
     assert ws.open_url("https://github.com/acme/api/pull/7") == "general"
-    assert calls == [
-        ("pane", "ws_2", "https://github.com/acme/api/pull/7"),
-        ("show", "ws_2"),
-    ]
+    assert calls == [("pane", "ws_2", "https://github.com/acme/api/pull/7")]
+
+
+def test_open_url_stays_in_the_focused_workspace(monkeypatch):
+    calls = _stub_open_url(monkeypatch, focused=("ws_9", "my-feature"))
+    assert ws.open_url("https://example.com/a") == "my-feature"
+    assert calls == [("pane", "ws_9", "https://example.com/a")]
 
 
 def test_open_url_as_a_tab_goes_to_the_leftmost_pane(monkeypatch):
@@ -1404,7 +1409,7 @@ def test_open_url_as_a_tab_goes_to_the_leftmost_pane(monkeypatch):
     monkeypatch.setattr(cmux, "leftmost_pane", lambda binary, ws_: "pane_1")
     monkeypatch.setattr(cmux, "new_browser_tab", lambda binary, pane, url: calls.append(("tab", pane, url)))
     assert ws.open_url("https://example.com/a", tab=True) == "general"
-    assert calls == [("tab", "pane_1", "https://example.com/a"), ("show", "ws_2")]
+    assert calls == [("tab", "pane_1", "https://example.com/a")]
 
 
 def test_leftmost_pane_walks_left(monkeypatch):
