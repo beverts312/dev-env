@@ -275,7 +275,9 @@ def leftmost_pane(cmux: str, workspace: str) -> str:
 
 def new_browser_tab(cmux: str, pane: str, url: str) -> None:
     """Add a browser tab showing url to pane, and focus it."""
-    run_json(cmux, ["tab", "create", "browser", "--url", url, "--pane", pane, "--name", "link", "--focus"], "open a browser tab")
+    created = run_json(cmux, ["tab", "create", "browser", "--url", url, "--pane", pane, "--name", "link"], "open a browser tab")
+    # tab create has no --focus flag
+    run_json(cmux, ["tab", created["tab_id"], "focus"], "focus a browser tab")
 
 
 def agent_states(cmux: str) -> dict[str, dict]:
