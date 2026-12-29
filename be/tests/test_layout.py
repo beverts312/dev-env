@@ -1,5 +1,6 @@
 import importlib.util
 import json
+import shlex
 from pathlib import Path
 
 import click
@@ -287,3 +288,62 @@ def test_deleting_with_notes_but_no_vault_keeps_the_workspace(tmp_path, monkeypa
     with pytest.raises(click.ClickException):
         ws.remove_workspace(root)
     assert root.exists()
+
+
+def test_remote_command_runs_a_login_shell_in_tmux():
+    command = ws.remote_command("my.proj", "me@10.0.0.5", "~/code/a b")
+    words = shlex.split(command)
+    assert words[:4] == ["TERM=xterm-256color", "ssh", "-t", "me@10.0.0.5"] and len(words) == 5
+    remote = shlex.split(words[4])
+    assert remote[:3] == ["exec", "$SHELL", "-lc"]
+    assert remote[3] == (
+        "cd ~/'code/a b'; command -v tmux >/dev/null && exec tmux new-session -A -s my-proj; exec \"$SHELL\" -l"
+    )
+
+
+def test_remote_command_without_tmux_or_a_dir():
+    remote = shlex.split(ws.remote_command("p", "macmini", tmux=False))[4]
+    assert shlex.split(remote)[3] == 'exec "$SHELL" -l'
+
+
+@pytest.mark.parametrize("host", ["", "-oProxyCommand=x", "a b"])
+def test_a_bad_remote_host_is_refused(host):
+    with pytest.raises(click.ClickException):
+        ws.clean_host(host)
+
+
+def test_remote_workspace_opens_ssh_beside_links_over_a_local_shell(tmp_path, monkeypatch):
+    from be import cmux
+
+    root = tmp_path / "box"
+    opened = []
+    monkeypatch.setattr(cmux, "start", lambda: "cmux")
+    monkeypatch.setattr(ws, "fetch_issue_name", lambda name: None)
+    monkeypatch.setattr(cmux, "new_workspace", lambda b, name, cwd, layout=None, **kw: opened.append((name, cwd, layout)))
+    ws.create_workspace(str(root), "api", "", "d", None, "", None, None, type="remote", host="me@box", tmux=False)
+
+    name, cwd, layout = opened[0]
+    assert (name, cwd) == ("box", str(root.resolve()))
+    top, bottom = layout["children"]
+    assert surfaces(top["children"][0])[0]["command"].startswith("TERM=xterm-256color ssh -t me@box ")
+    assert "command" not in surfaces(bottom)[0]
+    assert not (root / "api").exists()
+    details = ws.workspace_details(root)
+    assert (details["type"], details["host"], details["tmux"]) == ("remote", "me@box", False)
+
+
+def test_set_remote_keeps_what_is_not_given(tmp_path):
+    ws.write_manifest(tmp_path, "d", [], type="remote", host="me@box", remote_dir="/srv")
+    ws.set_remote(tmp_path, None, "", False)
+    details = ws.workspace_details(tmp_path)
+    assert (details["host"], details["remote_dir"], details["tmux"]) == ("me@box", "", False)
+    ws.set_remote(tmp_path, "other", None, True)
+    assert ws.workspace_details(tmp_path)["host"] == "other" and ws.workspace_details(tmp_path)["tmux"] is True
+
+
+def test_claude_is_not_started_for_a_remote_workspace(tmp_path):
+    ws.write_manifest(tmp_path, "d", [], type="remote", host="me@box")
+    with pytest.raises(click.ClickException, match="remote workspace"):
+        ws.start_work(tmp_path, "ACME-1")
+    with pytest.raises(click.ClickException, match="remote workspace"):
+        ws.resume_session(tmp_path, tmp_path, "abc")

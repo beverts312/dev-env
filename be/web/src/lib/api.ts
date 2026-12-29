@@ -53,8 +53,12 @@ export type Workspace = {
   description: string
   repos: string[]
   extra_dirs: string[]
-  // default, or web: browser panes on the notes directory, with no terminals
-  type?: 'default' | 'web'
+  // default; web: browser panes on the notes directory, with no terminals; or remote: an ssh shell
+  type?: 'default' | 'web' | 'remote'
+  // a remote workspace's ssh host, the folder its shell starts in, and whether it uses tmux
+  host?: string
+  remote_dir?: string
+  tmux?: boolean
   left_pane?: string[]
   right_pane?: string[]
   issue_name?: string
@@ -388,9 +392,12 @@ export const api = {
     extra_dirs: string
     description: string
     issue_name: string
-    type?: 'default' | 'web'
+    type?: 'default' | 'web' | 'remote'
     left_pane?: string[]
     right_pane?: string[]
+    host?: string
+    remote_dir?: string
+    tmux?: boolean
   }) => request<Done>('POST', '/workspaces', fields),
   linkWorkspace: (name: string, key: string) =>
     request<Done>('POST', `/workspaces/${segment(name)}/link`, { key }),
@@ -409,6 +416,9 @@ export const api = {
     group?: string
     left_pane?: string[]
     right_pane?: string[]
+    host?: string
+    remote_dir?: string
+    tmux?: boolean
   }) => request<Done>('PUT', `/workspaces/${segment(name)}`, fields),
   workspaceSessions: (name: string) =>
     request<{ sessions: ClaudeSession[] }>('GET', `/workspaces/${segment(name)}/sessions`),

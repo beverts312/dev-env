@@ -43,7 +43,10 @@ export function WorkspaceDialog({
   const [forParent, setForParent] = useState(false);
   const [mode, setMode] = useState<"create" | "link">("create");
   const [name, setName] = useState(issue?.key ?? "");
-  const [type, setType] = useState<"default" | "web">("default");
+  const [type, setType] = useState<"default" | "web" | "remote">("default");
+  const [host, setHost] = useState("");
+  const [remoteDir, setRemoteDir] = useState("");
+  const [tmux, setTmux] = useState(true);
   const [leftPane, setLeftPane] = useState<string[]>([]);
   const [rightPane, setRightPane] = useState<string[]>([]);
   const [repos, setRepos] = useState<string[]>([]);
@@ -71,12 +74,15 @@ export function WorkspaceDialog({
       [
         {
           name: name.trim(),
-          repos: type === "web" ? "" : repos.join(","),
-          extra_dirs: type === "web" ? "" : extraDirs,
+          repos: type === "default" ? repos.join(",") : "",
+          extra_dirs: type === "default" ? extraDirs : "",
           description,
           type,
           left_pane: type === "web" ? leftPane : [],
           right_pane: type === "web" ? rightPane : [],
+          ...(type === "remote"
+            ? { host: host.trim(), remote_dir: remoteDir.trim(), tmux }
+            : {}),
           issue_name:
             (forParent ? issue?.parent_summary : issue?.summary) ?? "",
         },
@@ -163,7 +169,7 @@ export function WorkspaceDialog({
                 variant="outline"
                 size="sm"
                 value={type}
-                onValueChange={(v) => v && setType(v as "default" | "web")}
+                onValueChange={(v) => v && setType(v as "default" | "web" | "remote")}
                 aria-label="workspace type"
               >
                 <ToggleGroupItem value="default" className={ON}>
@@ -172,8 +178,20 @@ export function WorkspaceDialog({
                 <ToggleGroupItem value="web" className={ON}>
                   web
                 </ToggleGroupItem>
+                <ToggleGroupItem value="remote" className={ON}>
+                  remote
+                </ToggleGroupItem>
               </ToggleGroup>
-              {type === "web" ? (
+              {type === "remote" ? (
+                <RemoteFields
+                  host={host}
+                  setHost={setHost}
+                  remoteDir={remoteDir}
+                  setRemoteDir={setRemoteDir}
+                  tmux={tmux}
+                  setTmux={setTmux}
+                />
+              ) : type === "web" ? (
                 <>
                   <Field label="left pane">
                     <ChipInput
@@ -245,6 +263,52 @@ export function WorkspaceDialog({
         </form>
       </DialogContent>
     </Dialog>
+  );
+}
+
+export function RemoteFields({
+  host,
+  setHost,
+  remoteDir,
+  setRemoteDir,
+  tmux,
+  setTmux,
+}: {
+  host: string;
+  setHost: (value: string) => void;
+  remoteDir: string;
+  setRemoteDir: (value: string) => void;
+  tmux: boolean;
+  setTmux: (value: boolean) => void;
+}) {
+  return (
+    <>
+      <Field label="host">
+        <Input
+          value={host}
+          onChange={(e) => setHost(e.target.value)}
+          placeholder="user@address or ssh alias"
+          aria-label="host"
+          required
+        />
+      </Field>
+      <Field label="remote dir">
+        <Input
+          value={remoteDir}
+          onChange={(e) => setRemoteDir(e.target.value)}
+          placeholder="blank: the home directory"
+          aria-label="remote dir"
+        />
+      </Field>
+      <Label className="font-normal">
+        <input
+          type="checkbox"
+          checked={tmux}
+          onChange={(e) => setTmux(e.target.checked)}
+        />{" "}
+        keep the shell in tmux
+      </Label>
+    </>
   );
 }
 

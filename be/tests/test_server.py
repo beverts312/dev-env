@@ -306,7 +306,7 @@ def test_create_workspace(serve, tmp_path, monkeypatch):
     cwd = os.getcwd()
     form = {"name": "ACME-12", "repos": "api, web", "extra_dirs": "", "description": "d", "issue_name": "Fix login"}
     assert c.post("/api/workspaces", json=form).json() == {"message": "created ACME-12"}
-    assert created == [("ACME-12", "api, web", "", "d", str(spaces), "claude-opus-5-5", None, None, "Fix login", "default", [], [])]
+    assert created == [("ACME-12", "api, web", "", "d", str(spaces), "claude-opus-5-5", None, None, "Fix login", "default", [], [], "", "", True)]
     # the server stays where it was
     assert os.getcwd() == cwd
     resp = c.post("/api/workspaces", json={**form, "name": "taken"})
@@ -485,6 +485,20 @@ def test_delete_workspace(serve, tmp_path, monkeypatch):
     assert resp.status_code == 422 and "proj is not a workspace" in resp.json()["message"]
     assert c.delete("/api/workspaces/%2E%2E").status_code in (400, 404, 405)
     assert spaces.is_dir()
+
+
+def test_edit_remote_workspace(serve, tmp_path):
+    c, _, _, _ = serve
+    spaces = tmp_path / "spaces"
+    (spaces / "box").mkdir(parents=True)
+    ws.write_manifest(spaces / "box", "", [], type="remote", host="me@box")
+    config.set_value("ws.dir", str(spaces))
+    form = {"repos": "", "extra_dirs": "", "description": ""}
+    resp = c.put("/api/workspaces/box", json={**form, "host": "-oProxyCommand=x"})
+    assert resp.status_code == 422 and "is not an ssh host" in resp.json()["message"]
+    assert c.put("/api/workspaces/box", json={**form, "host": "me@other", "tmux": False}).status_code == 200
+    details = ws.workspace_details(spaces / "box")
+    assert (details["host"], details["tmux"]) == ("me@other", False)
 
 
 def test_edit_workspace(serve, tmp_path, monkeypatch):

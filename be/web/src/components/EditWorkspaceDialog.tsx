@@ -13,7 +13,7 @@ import {
 import { RepoPicker } from '@/components/RepoPicker'
 import { ChipInput, normalizeIssueKey, normalizeLink } from '@/components/ChipInput'
 import { Input } from '@/components/ui/input'
-import { Field } from '@/components/WorkspaceDialog'
+import { Field, RemoteFields } from '@/components/WorkspaceDialog'
 import { useAction } from '@/hooks/queries'
 import { api, type Workspace } from '@/lib/api'
 
@@ -39,6 +39,10 @@ export function EditWorkspaceDialog({ workspace, onClose }: { workspace: Workspa
   const filled = links.filter((l) => l.url.trim())
   const badLink = filled.some((l) => !normalizeLink(l.url.trim()))
   const web = workspace.type === 'web'
+  const remote = workspace.type === 'remote'
+  const [host, setHost] = useState(workspace.host ?? '')
+  const [remoteDir, setRemoteDir] = useState(workspace.remote_dir ?? '')
+  const [tmux, setTmux] = useState(workspace.tmux ?? true)
   const [leftPane, setLeftPane] = useState(workspace.left_pane ?? [])
   const [rightPane, setRightPane] = useState(workspace.right_pane ?? [])
   const [issues, setIssues] = useState(workspace.issues ?? [])
@@ -49,12 +53,13 @@ export function EditWorkspaceDialog({ workspace, onClose }: { workspace: Workspa
   const added = repos.filter((_, i) => !workspace.repos.includes(names[i]))
   const removed = workspace.repos.filter((r) => !names.includes(r))
   const panesChange = added.length > 0 || removed.length > 0 || split(extraDirs).join() !== workspace.extra_dirs.join()
+  const remoteChange = remote && (host.trim() !== workspace.host || remoteDir.trim() !== workspace.remote_dir || tmux !== workspace.tmux)
 
   const submit = (e: FormEvent) => {
     e.preventDefault()
     const urls = filled.map((l) => l.url.trim())
     const urlTitles = Object.fromEntries(filled.filter((l) => l.title.trim()).map((l) => [l.url.trim(), l.title.trim()]))
-    edit.mutate([workspace.dir, { repos: repos.join(','), extra_dirs: extraDirs, description, short_name: shortName, group, primary_issue: primary, issues, urls, url_titles: urlTitles, ...(web ? { left_pane: leftPane, right_pane: rightPane } : {}) }], { onSuccess: onClose })
+    edit.mutate([workspace.dir, { repos: repos.join(','), extra_dirs: extraDirs, description, short_name: shortName, group, primary_issue: primary, issues, urls, url_titles: urlTitles, ...(web ? { left_pane: leftPane, right_pane: rightPane } : {}), ...(remote ? { host, remote_dir: remoteDir, tmux } : {}) }], { onSuccess: onClose })
   }
 
   return (
@@ -69,7 +74,9 @@ export function EditWorkspaceDialog({ workspace, onClose }: { workspace: Workspa
           </DialogHeader>
 
           <div className="grid min-w-0 gap-3">
-            {web ? (
+            {remote ? (
+              <RemoteFields host={host} setHost={setHost} remoteDir={remoteDir} setRemoteDir={setRemoteDir} tmux={tmux} setTmux={setTmux} />
+            ) : web ? (
               <>
                 <Field label="left pane">
                   <ChipInput value={leftPane} onChange={setLeftPane} normalize={normalizeLink} label="add a link" />
@@ -155,6 +162,8 @@ export function EditWorkspaceDialog({ workspace, onClose }: { workspace: Workspa
               <Input value={description} onChange={(e) => setDescription(e.target.value)} />
             </Field>
           </div>
+
+          {remoteChange && <p className="text-sm text-muted-foreground">It connects this way the next time it opens.</p>}
 
           {panesChange && (
             <div className="grid min-w-0 gap-1 text-sm break-words">

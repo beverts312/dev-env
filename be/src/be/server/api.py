@@ -590,6 +590,10 @@ class NewWorkspace(BaseModel):
     # a web workspace's tabs, in its left and right panes
     left_pane: list[str] = []
     right_pane: list[str] = []
+    # where a remote workspace's shell goes
+    host: str = ""
+    remote_dir: str = ""
+    tmux: bool = True
 
 
 @router.post("/workspaces")
@@ -621,6 +625,9 @@ def create_workspace(body: NewWorkspace, request: Request) -> dict:
                     body.type,
                     body.left_pane,
                     body.right_pane,
+                    body.host.strip(),
+                    body.remote_dir.strip(),
+                    body.tmux,
                 )
             finally:
                 os.chdir(cwd)
@@ -717,6 +724,10 @@ class EditedWorkspace(BaseModel):
     # a web workspace's tabs in each pane, saved when given
     left_pane: list[str] | None = None
     right_pane: list[str] | None = None
+    # where a remote workspace's shell goes, saved when given; an empty remote_dir clears it
+    host: str | None = None
+    remote_dir: str | None = None
+    tmux: bool | None = None
 
 
 @router.put("/workspaces/{name}")
@@ -731,6 +742,8 @@ def edit_workspace(name: str, body: EditedWorkspace, request: Request) -> dict:
             for key in [body.primary_issue or "", *(body.issues or [])]:
                 if key.strip() and not jira.ISSUE_KEY.fullmatch(key.strip().upper()):
                     raise HTTPException(400, f"{key!r} is not an issue key")
+            if body.host is not None or body.remote_dir is not None or body.tmux is not None:
+                ws.set_remote(root, body.host, body.remote_dir, body.tmux)
             if body.urls is not None:
                 # a bad link fails before anything is cloned or deleted
                 ws.set_urls(root, body.urls, body.url_titles)

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import select
 import shlex
 import shutil
@@ -235,6 +236,11 @@ def open_root(root: Path, model: str | None = None, window: str | None = None) -
         return
     ensure_notes(root)
     details = workspace_details(root)
+    if details["type"] == "remote":
+        command = remote_command(root.name, details.get("host", ""), details.get("remote_dir", ""), details.get("tmux", True))
+        layout = build_remote_layout(root, command, workspace_links(root))
+        cmux.new_workspace(binary, name, str(root), layout=layout, group=details.get("group"))
+        return
     if details["type"] == "web":
         layout = build_web_layout(details.get("left_pane", []), details.get("right_pane", []))
         cmux.new_workspace(binary, name, str(notes_dir()), layout=layout, group=details.get("group"))
@@ -245,13 +251,21 @@ def open_root(root: Path, model: str | None = None, window: str | None = None) -
 
 def start_work(root: Path, key: str, model: str | None = None, window: str | None = None) -> None:
     """Open root's workspace and start claude in plan mode on key, in a new pane beside the others."""
+    refuse_remote(root)
     prompt = shlex.quote(f"lets get started on {key}")
     claude_pane(root, root, ["--permission-mode", "plan", prompt], model, window)
 
 
 def resume_session(root: Path, cwd: Path, session_id: str, model: str | None = None, window: str | None = None) -> None:
     """Open root's workspace and resume a claude session from cwd, in a new pane beside the others."""
+    refuse_remote(root)
     claude_pane(root, cwd, ["--resume", shlex.quote(session_id)], model, window)
+
+
+def refuse_remote(root: Path) -> None:
+    """Fail for a remote workspace, where claude would run on this machine rather than its host."""
+    if workspace_type(read_manifest(root)) == "remote":
+        raise click.ClickException(f"{root.name} is a remote workspace; open it and run claude in its ssh shell")
 
 
 def claude_pane(root: Path, cwd: Path, extra: list[str], model: str | None, window: str | None) -> None:
@@ -339,7 +353,7 @@ def mail_action(path: Path, prompt: str, name: str, model: str | None = None, wi
 MANIFEST = "workspace.yml"
 
 
-TYPES = ("default", "web")
+TYPES = ("default", "web", "remote")
 
 
 def write_manifest(
@@ -350,6 +364,9 @@ def write_manifest(
     type: str = "default",
     left_pane: list[str] = (),
     right_pane: list[str] = (),
+    host: str = "",
+    remote_dir: str = "",
+    tmux: bool = True,
 ) -> Path:
     manifest = {
         "name": root.name,
@@ -362,6 +379,12 @@ def write_manifest(
         manifest["left_pane"] = clean_urls(left_pane)
     if right_pane:
         manifest["right_pane"] = clean_urls(right_pane)
+    if host:
+        manifest["host"] = clean_host(host)
+    if remote_dir.strip():
+        manifest["remote_dir"] = remote_dir.strip()
+    if not tmux:
+        manifest["tmux"] = False
     if issue_name:
         manifest["issue_name"] = issue_name
     path = root / MANIFEST
@@ -376,7 +399,7 @@ def read_manifest(root: Path) -> dict:
 
 
 def workspace_type(manifest: dict) -> str:
-    """The type saved in manifest: default unless it says web."""
+    """The type saved in manifest: default unless it says another of TYPES."""
     return manifest.get("type") if manifest.get("type") in TYPES else "default"
 
 
@@ -393,6 +416,10 @@ def workspace_details(root: Path) -> dict:
         "extra_dirs": manifest.get("extra_dirs") or [],
         "type": workspace_type(manifest),
     }
+    if details["type"] == "remote":
+        details["host"] = str(manifest.get("host") or "")
+        details["remote_dir"] = str(manifest.get("remote_dir") or "")
+        details["tmux"] = manifest.get("tmux") is not False
     for pane in ("left_pane", "right_pane"):
         if manifest.get(pane):
             details[pane] = manifest[pane]
@@ -466,6 +493,34 @@ def clean_urls(urls: list[str]) -> list[str]:
         if url not in clean:
             clean.append(url)
     return clean
+
+
+def clean_host(host: str) -> str:
+    """host trimmed: an ssh alias or user@address. It can't look like an ssh option."""
+    host = host.strip()
+    if not host or host.startswith("-") or any(c.isspace() for c in host):
+        raise click.ClickException(f"{host!r} is not an ssh host")
+    return host
+
+
+def set_remote(root: Path, host: str | None, remote_dir: str | None, tmux: bool | None) -> None:
+    """Save where a remote workspace's shell goes; None leaves a setting as it is."""
+    manifest = read_manifest(root)
+    if workspace_type(manifest) != "remote":
+        raise click.ClickException(f"{root.name} is not a remote workspace")
+    if host is not None:
+        manifest["host"] = clean_host(host)
+    if remote_dir is not None:
+        if remote_dir.strip():
+            manifest["remote_dir"] = remote_dir.strip()
+        else:
+            manifest.pop("remote_dir", None)
+    if tmux is not None:
+        if tmux:
+            manifest.pop("tmux", None)
+        else:
+            manifest["tmux"] = False
+    (root / MANIFEST).write_text(yaml.safe_dump(manifest, sort_keys=False))
 
 
 def set_group(root: Path, group: str) -> None:
@@ -679,6 +734,41 @@ def build_layout(root: Path, extra_dirs: list[Path], model: str = "", links: lis
     return {"direction": "vertical", "children": [top, terminal_pane("shell", root)]}
 
 
+def remote_command(name: str, host: str, remote_dir: str = "", tmux: bool = True) -> str:
+    """The ssh command for a remote workspace's shell: a login shell on host, in remote_dir.
+
+    With tmux, it attaches to the session called after the workspace, or starts it, so what runs
+    there outlives the connection; a host without tmux gets a plain shell.
+    """
+    steps = []
+    if remote_dir:
+        # quoting would stop the far shell expanding ~
+        if remote_dir == "~" or remote_dir.startswith("~/"):
+            rest = remote_dir[2:]
+            steps.append(f"cd ~/{shlex.quote(rest)}" if rest else "cd ~")
+        else:
+            steps.append(f"cd {shlex.quote(remote_dir)}")
+    if tmux:
+        # tmux doesn't allow . or : in a session name
+        session = re.sub(r"[^A-Za-z0-9_-]", "-", name)
+        steps.append(f"command -v tmux >/dev/null && exec tmux new-session -A -s {shlex.quote(session)}")
+    steps.append('exec "$SHELL" -l')
+    # a login shell, so PATH has what an interactive login would, such as Homebrew's tmux
+    script = shlex.quote("; ".join(steps))
+    remote = f'exec "$SHELL" -lc {script}'
+    # a host may lack the terminfo entry for a local TERM such as xterm-ghostty, and tmux then fails
+    return f"TERM=xterm-256color ssh -t {shlex.quote(clean_host(host))} {shlex.quote(remote)}"
+
+
+def build_remote_layout(root: Path, command: str, links: list[tuple[str, str]] = ()) -> dict:
+    """The ssh shell on the left and a tab per link on the right, with a local terminal underneath."""
+    top = terminal_pane("ssh", root, command=command, focus=True)
+    if links:
+        right = {"pane": {"surfaces": [{"type": "browser", "name": name, "url": url} for name, url in links]}}
+        top = {"direction": "horizontal", "split": 0.5, "children": [top, right]}
+    return {"direction": "vertical", "children": [top, terminal_pane("shell", root)]}
+
+
 def build_web_layout(left: list[str], right: list[str]) -> dict:
     """A browser pane with a tab per url of left, beside one for right; with urls for only one of
     them, a single pane. No terminals. With none at all, one blank tab."""
@@ -740,9 +830,12 @@ def workspace_links(root: Path) -> list[tuple[str, str]]:
     "parent",
     help="Parent directory for a relative WORK_DIR (default: current directory).",
 )
-@click.option("--type", "type_", type=click.Choice(TYPES), default="default", help="web opens browser panes on the notes directory, with no terminals.")
+@click.option("--type", "type_", type=click.Choice(TYPES), default="default", help="web opens browser panes on the notes directory, with no terminals; remote opens an ssh shell on --host.")
 @click.option("--left-url", "left_urls", multiple=True, help="A web workspace's left pane tab; repeatable.")
 @click.option("--right-url", "right_urls", multiple=True, help="A web workspace's right pane tab; repeatable.")
+@click.option("--host", default="", help="A remote workspace's ssh host: an alias or user@address.")
+@click.option("--remote-dir", default="", help="Where a remote workspace's shell starts on the host.")
+@click.option("--no-tmux", is_flag=True, help="Don't run a remote workspace's shell in tmux.")
 @config.option("claude.model", "--model", help="Claude model, passed as claude --model.")
 @config.option("work_org", "--org", help="GitHub org for the repos.")
 @config.option(
@@ -759,6 +852,9 @@ def create(
     type_: str,
     left_urls: tuple[str, ...],
     right_urls: tuple[str, ...],
+    host: str,
+    remote_dir: str,
+    no_tmux: bool,
     parent: str | None,
     model: str,
     org: str | None,
@@ -779,6 +875,7 @@ def create(
     create_workspace(
         work_dir, repos, extra_dirs, description, parent, model, org, window,
         type=type_, left_pane=list(left_urls), right_pane=list(right_urls),
+        host=host, remote_dir=remote_dir, tmux=not no_tmux,
     )
 
 
@@ -795,14 +892,32 @@ def create_workspace(
     type: str = "default",
     left_pane: list[str] = (),
     right_pane: list[str] = (),
+    host: str = "",
+    remote_dir: str = "",
+    tmux: bool = True,
 ) -> None:
     """Clone repos into work_dir and open it in cmux.
 
     Without issue_name, it is looked up in Jira when work_dir starts with an issue key. A web
-    workspace clones nothing and opens the notes directory with browser panes, no terminals.
+    workspace clones nothing and opens the notes directory with browser panes, no terminals. A
+    remote one clones nothing either, and opens an ssh shell on host.
     """
     if type not in TYPES:
         raise click.UsageError(f"type must be one of {', '.join(TYPES)}")
+    if type == "remote":
+        # check the host before anything is written
+        host = clean_host(host)
+        root = workspace_root(work_dir, parent)
+        root.mkdir(parents=True, exist_ok=True)
+        ensure_notes(root)
+        if issue_name is None:
+            issue_name = fetch_issue_name(root.name)
+        write_manifest(root, description, [], issue_name, type, host=host, remote_dir=remote_dir, tmux=tmux)
+        layout = build_remote_layout(root, remote_command(root.name, host, remote_dir.strip(), tmux), workspace_links(root))
+        cmux.new_workspace(cmux.start(), issue_name or root.name, str(root), layout=layout)
+        return
+    if host or remote_dir:
+        raise click.UsageError("a host and remote dir are only for a remote workspace")
     if type == "web":
         # check the links before anything is written
         clean_urls([*left_pane, *right_pane])
