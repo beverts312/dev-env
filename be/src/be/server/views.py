@@ -176,7 +176,11 @@ def row_issues(row: dict) -> list[str]:
 def issue_tree(issues: list[dict], workspaces: list[dict]) -> dict:
     """The tree for the app, with the projects and statuses its filters offer; workspaces is as
     workspace_rows gives them."""
-    names = ws.issue_workspaces([(row["dir"], row_issues(row)) for row in workspaces])
+    # an issue linked by hand beats one a JQL query matches
+    names = ws.issue_workspaces(
+        [(row["dir"], row_issues(row)) for row in workspaces]
+        + ws.jql_links([(row["dir"], row.get("jql")) for row in workspaces])
+    )
     notes = project_notes()
     projects = sorted({issue_project(issue) for issue in tree_issues(issues)})
     return {
@@ -195,27 +199,40 @@ def feature_tree(key: str, workspaces: list[dict]) -> dict:
 
 def workspace_tree(row: dict, workspaces: list[dict]) -> dict:
     """The tree of the issues a workspace row is linked to, each with everything under it, as
-    issue_tree shapes it, plus "pr_error" when your PRs couldn't be told from others'.
+    issue_tree shapes it. PRs are left to workspace_prs.
 
-    The primary issue is first; with none (a workspace not named for an issue) the tree is empty. Each
-    issue's PRs are the open ones you authored that name it.
+    The primary issue is first, then the other linked ones, then those its JQL matches; "primary" is
+    the primary issue's key, or "".
     """
     root = ws.workspace_root(row["dir"], config.resolve("ws.dir")[0])
-    keys = [k for k in dict.fromkeys([ws.primary_key(root), *(row.get("issues") or [])]) if k]
+    primary = ws.primary_key(root)
+    keys = [k for k in dict.fromkeys([primary, *(row.get("issues") or [])]) if k]
     trees = [jira.feature_tree(key) for key in keys]
+    if row.get("jql"):
+        listed = {tree["key"] for tree in trees}
+        trees += [tree for tree in jira.jql_trees(row["jql"]) if tree["key"] not in listed]
     # a linked issue that sits under another linked one shows there, not twice
     inside = {i["key"] for tree in trees for child in tree["children"] for i in tree_issues([child])}
     trees = [tree for tree in trees if tree["key"] not in inside]
-    attach_prs(trees)
-    pr_error = None
-    try:
-        mine = {f"{p['repo']}#{p['number']}" for p in pr.authored_prs()}
-    except click.ClickException as e:
-        log.warning("finding your PRs failed: %s", e.format_message())
-        mine, pr_error = set(), e.format_message()
-    for issue in tree_issues(trees):
-        issue["prs"] = [p for p in issue.get("prs", []) if f"{p['repo']}#{p['number']}" in mine]
-    return {**issue_tree(trees, workspaces), "pr_error": pr_error}
+    return {**issue_tree(trees, workspaces), "primary": primary or ""}
+
+
+def workspace_prs(rows: list[dict]) -> None:
+    """Set each issue's "prs" in a shaped tree to the open PRs you authored that name it, leaving the
+    tree as it was when GitHub can't be read."""
+    nodes = tree_issues(rows)
+    org, _ = config.resolve("work_org")
+    found = github.issue_prs([node["key"] for node in nodes], org or None) if nodes else {}
+    mine = {f"{p['repo']}#{p['number']}" for p in pr.authored_prs()} if nodes else set()
+    for node in nodes:
+        node["prs"] = [pr_row(p, False) for p in found.get(node["key"], []) if f"{p['repo']}#{p['number']}" in mine]
+
+
+def keep_prs(rows: list[dict], old: list[dict]) -> None:
+    """Carry the PRs already found in the old shaped tree over to the same issues in rows."""
+    known = {node["key"]: node["prs"] for node in tree_issues(old)}
+    for node in tree_issues(rows):
+        node["prs"] = known.get(node["key"], [])
 
 
 def save_setting(key: str, value: str, name: str = "", unset: bool = False) -> str:

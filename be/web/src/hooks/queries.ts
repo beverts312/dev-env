@@ -192,9 +192,27 @@ export function useFeature(key: string) {
   return useKept({ queryKey: ['feature', key], fetch: (r) => api.feature(key, r) })
 }
 
-// A workspace's details and linked issue tree from Jira and GitHub, kept until refreshed
+// A workspace's details and linked issue tree, kept until refreshed. Its issues and your PRs are
+// refreshed apart; reading it never fetches PRs from GitHub
 export function useWorkspaceJira(name: string) {
-  return useKept({ queryKey: ['workspace-jira', name], fetch: (r) => api.workspaceJira(name, r) })
+  const qc = useQueryClient()
+  const queryKey = ['workspace-jira', name]
+  const query = useQuery({ queryKey, queryFn: () => api.workspaceJira(name) })
+  const useRefresh = (part: 'jira' | 'prs') =>
+    useMutation({
+      mutationFn: () => api.workspaceJira(name, part),
+      onSuccess: (data) => qc.setQueryData(queryKey, data),
+      onError: (e) => toast.error(e.message),
+    })
+  const jira = useRefresh('jira')
+  const prs = useRefresh('prs')
+  return {
+    ...query,
+    refreshJira: () => jira.mutate(),
+    refreshingJira: jira.isPending,
+    refreshPrs: () => prs.mutate(),
+    refreshingPrs: prs.isPending,
+  }
 }
 
 export const peopleKey = ['people'] as const

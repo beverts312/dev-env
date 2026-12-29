@@ -1516,12 +1516,53 @@ def test_workspace_jira_shows_only_my_prs_on_linked_issues(serve, tmp_path, monk
     monkeypatch.setattr(jira, "feature_tree", lambda key: asked.append(key) or dict(trees[key]))
     monkeypatch.setattr(github, "issue_prs", lambda keys, org=None: {"ACME-1": [PRS[1], PRS[0]]})
     monkeypatch.setattr(pr_cmd, "authored_prs", lambda: [PRS[1]])
-    data = c.get("/api/workspaces/acme-1-login/jira").json()
+    url = "/api/workspaces/acme-1-login/jira"
+    # reading it never fetches PRs
+    data = c.get(url).json()
+    assert data["prs_fetched_at"] is None and data["rows"][0]["prs"] == []
+    data = c.get(f"{url}?refresh=true&part=prs").json()
+    assert asked == ["ACME-1", "ACME-12"]  # Jira wasn't reread
     assert data["workspace"]["primary_issue"] == "ACME-1" and data["error"] is None
     assert data["pr_error"] is None
     # ACME-12 may sit under ACME-1, so it is not a second root
     assert [row["key"] for row in data["rows"]] == ["ACME-1"]
     assert [p["number"] for p in data["rows"][0]["prs"]] == [1234]
+    # a jira refresh keeps the PRs, without asking GitHub
+    monkeypatch.setattr(github, "issue_prs", lambda keys, org=None: pytest.fail("asked GitHub"))
+    again = c.get(f"{url}?refresh=true&part=jira").json()
+    assert again["prs_fetched_at"] == data["prs_fetched_at"] and again["rows"][0]["prs"] == data["rows"][0]["prs"]
+    assert c.get(url).json()["rows"] == again["rows"]
+
+
+def test_workspace_jql_links_issues(serve, tmp_path, monkeypatch):
+    from be.commands import pr as pr_cmd
+
+    c, _, _, _ = serve
+    monkeypatch.setenv("JIRA_URL", "https://x.atlassian.net")
+    spaces = tmp_path / "spaces"
+    (spaces / "proj").mkdir(parents=True)
+    config.set_value("ws.dir", str(spaces))
+
+    def jql_search(jql):
+        if jql == "bad":
+            raise jira.JiraError("HTTP 400")
+        return [dict(ISSUES[0])]
+
+    monkeypatch.setattr(jira, "jql_search", jql_search)
+    monkeypatch.setattr(jira, "jql_trees", lambda jql: [dict(ISSUES[0], children=[])])
+    monkeypatch.setattr(github, "issue_prs", lambda keys, org=None: {})
+    monkeypatch.setattr(pr_cmd, "authored_prs", lambda: [])
+    ws.set_jql(spaces / "proj", " labels = x ")
+    assert ws.read_manifest(spaces / "proj")["jql"] == "labels = x"
+    with pytest.raises(click.ClickException, match="could not run the JQL"):
+        ws.set_jql(spaces / "proj", "bad")
+    assert ws.read_manifest(spaces / "proj")["jql"] == "labels = x"
+    data = c.get("/api/workspaces/proj/jira").json()
+    assert data["error"] is None and data["primary"] == ""
+    assert [row["key"] for row in data["rows"]] == [ISSUES[0]["key"]]
+    assert data["rows"][0]["workspace"] == "proj"
+    ws.set_jql(spaces / "proj", "")
+    assert "jql" not in ws.read_manifest(spaces / "proj")
 
 
 def test_workspace_jira_unknown_workspace(serve, tmp_path):

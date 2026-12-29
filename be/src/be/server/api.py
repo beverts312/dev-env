@@ -14,6 +14,8 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 import click
+from typing import Literal
+
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel
@@ -730,6 +732,8 @@ class EditedWorkspace(BaseModel):
     # the issues linked to it, saved when given; an empty primary goes back to the one it is named for
     primary_issue: str | None = None
     issues: list[str] | None = None
+    # the JQL whose matches are linked too, saved when given; empty clears it
+    jql: str | None = None
     # the links it opens as extra browser tabs, saved when given
     urls: list[str] | None = None
     # titles for those links by url, saved with them when given
@@ -766,6 +770,9 @@ def edit_workspace(name: str, body: EditedWorkspace, request: Request) -> dict:
                     raise HTTPException(400, f"{key!r} is not an issue key")
             if body.host is not None or body.remote_dir is not None or body.tmux is not None:
                 ws.set_remote(root, body.host, body.remote_dir, body.tmux)
+            if body.jql is not None:
+                # like a bad link, a bad query fails before anything is cloned or deleted
+                ws.set_jql(root, body.jql)
             if body.urls is not None:
                 # a bad link fails before anything is cloned or deleted
                 ws.set_urls(root, body.urls, body.url_titles)
@@ -804,32 +811,48 @@ def edit_workspace(name: str, body: EditedWorkspace, request: Request) -> dict:
 
 
 @router.get("/workspaces/{name}/jira")
-def workspace_jira(name: str, refresh: bool = False) -> dict:
+def workspace_jira(name: str, refresh: bool = False, part: Literal["jira", "prs"] | None = None) -> dict:
     """A workspace's linked issues as a tree, each with its issues underneath and the open PRs you
-    authored on them, plus the workspace's own details; or why they couldn't be read. The tree is kept
-    on disk until refresh; the workspace's details are read afresh."""
+    authored on them, plus the workspace's own details; or why they couldn't be read. Both are kept on
+    disk: Jira is read the first time and on refresh, GitHub only on refresh. part "jira" or "prs"
+    refreshes just that one. The workspace's details are read afresh."""
     valid_name(name)
     spaces = views.fetch_table("workspaces")
     row = next((r for r in spaces if r["dir"] == name), None) if isinstance(spaces, list) else None
     if row is None:
         raise HTTPException(404, f"no workspace named {name}")
+    # the tree depends on which issues the workspace links, so a change to them is a new key
+    key = f"workspace-jira:{name}:{','.join(views.row_issues(row))}:{row.get('jql', '')}"
+    entry = cache.get(key)
+    old = {"prs_fetched_at": None, **entry["data"]} if entry else None
+    if old and not refresh:
+        return {"fetched_at": entry["fetched_at"], **old, "workspace": row}
 
-    def fetch() -> dict:
-        out: dict = {"rows": None, "error": None, "pr_error": None}
+    if old and part == "prs":
+        data = {"fetched_at": entry["fetched_at"], **old, "pr_error": None}
+    else:
+        data = {"rows": None, "error": None, "pr_error": None, "prs_fetched_at": None, "fetched_at": time.time()}
         try:
             tree = views.workspace_tree(row, spaces)
         except (jira.JiraError, click.ClickException) as e:
             message = str(e) if isinstance(e, jira.JiraError) else e.format_message()
             log.warning("fetching the issues of workspace %s failed: %s", name, message)
-            out["error"] = message
-            return out
-        out["rows"] = tree.pop("issues")
-        out.update(tree)
-        return out
+            return {**data, "error": message, "workspace": row}
+        data["rows"] = tree.pop("issues")
+        data.update(tree)
+        if old:
+            views.keep_prs(data["rows"], old["rows"])
+            data["prs_fetched_at"] = old["prs_fetched_at"]
 
-    # the tree depends on which issues the workspace links, so a change to them is a new key
-    key = f"workspace-jira:{name}:{','.join(views.row_issues(row))}"
-    return {**cache.cached(key, fetch, refresh), "workspace": row}
+    if refresh and part != "jira":
+        try:
+            views.workspace_prs(data["rows"])
+            data["prs_fetched_at"] = time.time()
+        except click.ClickException as e:
+            log.warning("finding the PRs of workspace %s failed: %s", name, e.format_message())
+            data["pr_error"] = e.format_message()
+    cache.put(key, data)
+    return {**data, "workspace": row}
 
 
 @router.get("/workspaces/{name}/sessions")

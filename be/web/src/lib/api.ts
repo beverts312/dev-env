@@ -75,6 +75,8 @@ export type Workspace = {
   primary_issue?: string
   // the secondary issues
   issues?: string[]
+  // issues this query matches are linked too
+  jql?: string
   // links opened as extra browser tabs
   urls?: string[]
   url_titles?: Record<string, string>
@@ -139,7 +141,11 @@ export type WorkspaceJira = {
   rows: Issue[] | null
   error: string | null
   pr_error: string | null
+  // the primary issue's key, or ""
+  primary?: string
   fetched_at: number
+  // when your PRs were last read; null until you refresh them
+  prs_fetched_at?: number | null
   projects?: { key: string; note: string }[]
   statuses?: string[]
 }
@@ -421,6 +427,7 @@ export const api = {
     description: string
     primary_issue: string
     issues: string[]
+    jql?: string
     urls: string[]
     url_titles?: Record<string, string>
     short_name?: string
@@ -440,8 +447,8 @@ export const api = {
     request<Done>('POST', `/workspaces/${segment(name)}/sessions/${segment(id)}/resume`),
   deleteSession: (name: string, id: string) =>
     request<Done>('DELETE', `/workspaces/${segment(name)}/sessions/${segment(id)}`),
-  workspaceJira: (name: string, refresh = false) =>
-    request<WorkspaceJira>('GET', `/workspaces/${segment(name)}/jira${refresh ? '?refresh=true' : ''}`),
+  workspaceJira: (name: string, part?: 'jira' | 'prs') =>
+    request<WorkspaceJira>('GET', `/workspaces/${segment(name)}/jira${part ? `?refresh=true&part=${part}` : ''}`),
   feature: (key: string, refresh = false) =>
     request<FeatureData>('GET', `/jira/features/${segment(key)}${refresh ? '?refresh=true' : ''}`),
   cloudIssue: (text: string) => request<Done>('POST', '/jira/cloud-issue', { text }),

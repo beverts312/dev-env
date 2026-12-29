@@ -1,7 +1,8 @@
-import { useMemo, useState } from 'react'
-import { ArrowLeft, Code, ExternalLink, FolderOpen, MessagesSquare, Pencil } from 'lucide-react'
+import { Fragment, useMemo, useState } from 'react'
+import { ArrowLeft, Code, ExternalLink, FolderOpen, MessagesSquare, Pencil, RefreshCw } from 'lucide-react'
 import { Link, useParams } from 'react-router'
 
+import { Age } from '@/components/Age'
 import { EditWorkspaceDialog } from '@/components/EditWorkspaceDialog'
 import { ExtLink } from '@/components/ExtLink'
 import { IssueList, TreeFilters } from '@/components/IssueTree'
@@ -10,8 +11,9 @@ import { SectionState, TableSection } from '@/components/TableSection'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { useAction, useAgents, useGit, useWorkspaceJira } from '@/hooks/queries'
-import { api, type GitState, type Workspace } from '@/lib/api'
+import { api, type GitState, type Issue, type Workspace } from '@/lib/api'
 import { countTree, filterTree, useTreePicks } from '@/lib/filters'
+import { cn } from '@/lib/utils'
 
 const AGENT_LABEL = { 'needs-you': 'needs you', working: 'working', idle: 'idle' }
 
@@ -21,6 +23,13 @@ function gitSummary(g?: GitState) {
   return [g.changed ? `${g.changed}±` : '', g.ahead ? `↑${g.ahead}` : '', g.behind ? `↓${g.behind}` : '']
     .filter(Boolean)
     .join(' ')
+}
+
+function findIssue(issues: Issue[], key?: string): Issue | undefined {
+  for (const issue of issues) {
+    const found = issue.key === key ? issue : findIssue(issue.children, key)
+    if (found) return found
+  }
 }
 
 function Detail({ label, children }: { label: string; children: React.ReactNode }) {
@@ -46,6 +55,8 @@ export function WorkspacePage() {
 
   const workspace: Workspace | undefined = data.data?.workspace
   const issues = data.data?.rows ?? null
+  // the primary issue may sit under another linked one
+  const primary = findIssue(issues ?? [], data.data?.primary)
   const shown = useMemo(() => filterTree(issues ?? [], picks), [issues, picks])
   const count = countTree(shown)
   const total = issues ? countTree(issues) : 0
@@ -87,9 +98,9 @@ export function WorkspacePage() {
         <dl className="grid gap-1.5 rounded-xl border bg-card p-3">
           {workspace.description && <Detail label="description">{workspace.description}</Detail>}
           <Detail label="primary jira">
-            {issues?.[0] ? (
-              <ExtLink href={issues[0].url} tab className="-mx-1.5 rounded-md px-1.5 py-0.5 font-mono text-primary hover:bg-accent hover:underline">
-                {issues[0].key}
+            {primary ? (
+              <ExtLink href={primary.url} tab className="-mx-1.5 rounded-md px-1.5 py-0.5 font-mono text-primary hover:bg-accent hover:underline">
+                {primary.key}
               </ExtLink>
             ) : (
               <span className="text-muted-foreground">{workspace.primary_issue || 'none'}</span>
@@ -98,6 +109,11 @@ export function WorkspacePage() {
           {!!workspace.issues?.length && (
             <Detail label="other jiras">
               <span className="font-mono text-xs">{workspace.issues.join(', ')}</span>
+            </Detail>
+          )}
+          {workspace.jql && (
+            <Detail label="jql">
+              <span className="font-mono text-xs break-words">{workspace.jql}</span>
             </Detail>
           )}
           <Detail label="repos">
@@ -135,9 +151,32 @@ export function WorkspacePage() {
         title="linked issues"
         shown={issues ? count : undefined}
         hidden={total - count}
-        onRefresh={data.refresh}
-        refreshing={data.refreshing}
-        updated={data.data?.fetched_at}
+        actions={
+          <>
+            {(
+              [
+                ['jira', data.data?.fetched_at, data.refreshJira, data.refreshingJira],
+                ['prs', data.data?.prs_fetched_at, data.refreshPrs, data.refreshingPrs],
+              ] as const
+            ).map(([part, at, refresh, refreshing]) => (
+              <Fragment key={part}>
+                <Age at={at} />
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="text-muted-foreground"
+                  aria-label={`refresh ${part}`}
+                  onClick={refresh}
+                  // one at a time, so neither answer overwrites the other's
+                  disabled={data.refreshingJira || data.refreshingPrs}
+                >
+                  <RefreshCw className={cn(refreshing && 'animate-spin')} />
+                  {part}
+                </Button>
+              </Fragment>
+            ))}
+          </>
+        }
         toolbar={
           issues && (
             <TreeFilters projects={data.data?.projects} statuses={data.data?.statuses} picks={picks} onChange={setPicks} />
@@ -157,7 +196,8 @@ export function WorkspacePage() {
       </TableSection>
       <p className="flex items-center gap-1 text-xs text-muted-foreground">
         <ExternalLink className="size-3" />
-        PRs shown are the open ones you authored that name a linked issue or one under it.
+        PRs shown are the open ones you authored that name a linked issue or one under it, as of the last prs
+        refresh.
       </p>
 
       {editing && workspace && (
@@ -166,7 +206,7 @@ export function WorkspacePage() {
           workspace={workspace}
           onClose={() => {
             setEditing(false)
-            data.refresh()
+            data.refreshJira()
           }}
         />
       )}

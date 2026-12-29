@@ -435,3 +435,20 @@ def test_assign_to_me(monkeypatch):
     with pytest.raises(jira.JiraError, match="already assigned to Sam"):
         jira.assign_to_me("ACME-1")
     assert all(method == "GET" for method, _, _ in seen)
+
+
+def test_jql_trees_reads_everything_under_the_matches(monkeypatch):
+    def issue(key, parent=""):
+        return {"key": key, "parent": parent, "category": "new", "assignee": "Me"}
+
+    def search(query, limit=0):
+        if query == "labels = x":
+            return [issue("A-1"), issue("A-3", "A-2")]
+        return {"A-1, A-3": [issue("A-2", "A-1")]}.get(query.split("(")[1].split(")")[0], [])
+
+    monkeypatch.setattr(jira, "search", search)
+    monkeypatch.setattr(jira, "get_json", lambda path: {"displayName": "Me"})
+    [root] = jira.jql_trees("labels = x")
+    assert root["key"] == "A-1" and root["mine"]
+    assert [c["key"] for c in root["children"]] == ["A-2"]
+    assert [c["key"] for c in root["children"][0]["children"]] == ["A-3"]

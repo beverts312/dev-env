@@ -11,6 +11,7 @@ from be.commands.ws import (
     choose,
     create_workspace,
     issue_workspaces,
+    jql_links,
     linked_issues,
     open_root,
     prompt_create,
@@ -54,7 +55,12 @@ def hidden_note(hidden: int) -> str:
 def issue_workspace(issue: dict, parent: str | None) -> Path | None:
     """The workspace named after or linked to the issue's key, else its parent's key."""
     entries = {entry.name: entry for entry in workspace_entries(parent)}
-    found = issue_workspaces([(name, linked_issues(read_manifest(entry))) for name, entry in entries.items()])
+    manifests = {name: read_manifest(entry) for name, entry in entries.items()}
+    # an issue linked by hand beats one a JQL query matches
+    found = issue_workspaces(
+        [(name, linked_issues(manifest)) for name, manifest in manifests.items()]
+        + jql_links([(name, manifest.get("jql")) for name, manifest in manifests.items()])
+    )
     for key in (issue["key"], issue.get("parent")):
         if key and key.upper() in found:
             return entries[found[key.upper()]]

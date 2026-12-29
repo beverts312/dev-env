@@ -48,6 +48,7 @@ describe('WorkspaceTable', () => {
         browser_profile: '',
         primary_issue: '',
         issues: [],
+        jql: '',
         urls: [],
         url_titles: {},
       }),

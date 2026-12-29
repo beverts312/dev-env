@@ -131,8 +131,8 @@ def issue_row(issue: dict) -> dict:
     }
 
 
-def search(jql: str) -> list[dict]:
-    """Every issue jql matches, in its order.
+def search(jql: str, limit: int = 0) -> list[dict]:
+    """Every issue jql matches, in its order; JiraError when there are more than limit (0 for no limit).
 
     Each is {"key", "type", "summary", "status", "category", "assignee", "parent",
     "parent_type", "parent_summary"}; category is the status category's key, assignee
@@ -148,6 +148,8 @@ def search(jql: str) -> list[dict]:
         if not isinstance(data, dict):
             raise JiraError("unexpected response from the Jira search")
         issues.extend(issue_row(issue) for issue in data.get("issues") or [])
+        if limit and len(issues) > limit:
+            raise JiraError(f"the JQL matches more than {limit} issues; narrow it")
         token = data.get("nextPageToken")
         if not token or data.get("isLast", True):
             return issues
@@ -230,19 +232,45 @@ def feature_tree(key: str) -> dict:
             not_found="the issue is missing or the token was rejected",
         )
     )
+    return under([root])[0]
+
+
+# the most issues a workspace's JQL may match, since everything under each is read too
+JQL_LIMIT = 200
+
+
+def jql_search(jql: str) -> list[dict]:
+    """The issues a workspace's jql matches, at most JQL_LIMIT of them."""
+    return search(jql, limit=JQL_LIMIT)
+
+
+def jql_trees(jql: str) -> list[dict]:
+    """The issues jql matches, each with everything under it, as feature_tree shapes them; a match
+    under another one shows there. The top level is in jql's order."""
+    return under(jql_search(jql))
+
+
+def under(tops: list[dict]) -> list[dict]:
+    """tops and every issue under them, nested, as feature_tree describes."""
+    if not tops:
+        return []
     me = get_json("/rest/api/3/myself")
     name = me.get("displayName") if isinstance(me, dict) else None
-    issues = [root]
-    seen = {root["key"]}
-    level = [root["key"]]
+    issues = list(tops)
+    seen = {i["key"] for i in tops}
+    level = [i["key"] for i in tops]
     while level:
-        # the JQL is only built from keys Jira returned, which never need quoting
-        found = [i for i in search(f"parent in ({', '.join(level)}) ORDER BY updated DESC") if i["key"] not in seen]
+        found: list[dict] = []
+        for start in range(0, len(level), 100):
+            # the JQL is only built from keys Jira returned, which never need quoting
+            jql = f"parent in ({', '.join(level[start:start + 100])}) ORDER BY updated DESC"
+            found += [i for i in search(jql) if i["key"] not in seen]
         seen.update(i["key"] for i in found)
         issues += found
         level = [i["key"] for i in found]
     rank = {category: n for n, category in enumerate(FEATURE_ORDER)}
-    issues = [root, *sorted(issues[1:], key=lambda i: rank.get(i["category"], len(rank)))]
+    count = len(tops)
+    issues = [*issues[:count], *sorted(issues[count:], key=lambda i: rank.get(i["category"], len(rank)))]
     for issue in issues:
         issue["mine"] = bool(name) and issue["assignee"] == name
-    return nest(issues)[0]
+    return nest(issues)

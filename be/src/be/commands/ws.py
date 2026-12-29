@@ -460,6 +460,8 @@ def workspace_details(root: Path) -> dict:
         details["primary_issue"] = manifest["primary_issue"]
     if manifest.get("issues"):
         details["issues"] = manifest["issues"]
+    if manifest.get("jql"):
+        details["jql"] = str(manifest["jql"])
     if manifest.get("urls"):
         details["urls"] = manifest["urls"]
     if manifest.get("url_titles"):
@@ -507,6 +509,38 @@ def set_issues(root: Path, primary: str | None, secondary: list[str]) -> None:
     (root / MANIFEST).write_text(yaml.safe_dump(manifest, sort_keys=False))
     if changed:
         refresh_issue_name(root)
+
+
+def set_jql(root: Path, jql: str) -> None:
+    """Save the JQL query whose matches are linked to root, or forget it when empty. A new query is
+    run first, so a bad one isn't saved."""
+    manifest = read_manifest(root) or {"name": root.name, "description": "", "extra_dirs": []}
+    jql = jql.strip()
+    if jql == str(manifest.get("jql") or ""):
+        return
+    if jql:
+        try:
+            jira.jql_search(jql)
+        except jira.JiraError as e:
+            raise click.ClickException(f"could not run the JQL: {e}") from e
+        manifest["jql"] = jql
+    else:
+        manifest.pop("jql", None)
+    (root / MANIFEST).write_text(yaml.safe_dump(manifest, sort_keys=False))
+
+
+def jql_links(queries: list[tuple[str, object]]) -> list[tuple[str, list[str]]]:
+    """The keys each workspace's JQL matches, as issue_workspaces takes them; queries is (name, jql)
+    pairs. A query that fails is reported and left out."""
+    found = []
+    for name, jql in queries:
+        if not jql:
+            continue
+        try:
+            found.append((name, [issue["key"] for issue in jira.jql_search(str(jql))]))
+        except jira.JiraError as e:
+            click.echo(f"{name}: could not run its JQL: {e}", err=True)
+    return found
 
 
 def clean_urls(urls: list[str]) -> list[str]:
@@ -1135,6 +1169,28 @@ def unlink_workspace(name: str, key: str, parent: str | None) -> None:
         raise click.ClickException(f"{root} is not a directory")
     unlink_issue(root, key.upper())
     click.echo(f"unlinked {key.upper()} from {root.name}")
+
+
+@ws.command(name="jql")
+@click.argument("name")
+@click.argument("query", required=False)
+@click.option("--clear", is_flag=True, help="Forget the workspace's query.")
+@config.option("ws.dir", "--dir", "parent", help="Parent directory for a relative NAME (default: current directory).")
+def jql_workspace(name: str, query: str | None, clear: bool, parent: str | None) -> None:
+    """Show workspace NAME's JQL, or set it to QUERY: the issues it matches are linked to NAME."""
+    root = workspace_root(name, parent)
+    if not root.is_dir():
+        raise click.ClickException(f"{root} is not a directory")
+    if query is not None and clear:
+        raise click.UsageError("give QUERY or --clear, not both")
+    if clear:
+        set_jql(root, "")
+        click.echo(f"cleared the JQL of {root.name}")
+    elif query is not None:
+        set_jql(root, query)
+        click.echo(f"saved the JQL of {root.name}")
+    else:
+        click.echo(read_manifest(root).get("jql") or f"{root.name} has no JQL")
 
 
 @ws.command(name="get")

@@ -49,6 +49,7 @@ export function EditWorkspaceDialog({ workspace, onClose }: { workspace: Workspa
   const [leftPane, setLeftPane] = useState(workspace.left_pane ?? [])
   const [rightPane, setRightPane] = useState(workspace.right_pane ?? [])
   const [issues, setIssues] = useState(workspace.issues ?? [])
+  const [jql, setJql] = useState(workspace.jql ?? '')
   const edit = useAction(api.editWorkspace, ['workspaces', 'jira'])
 
   // owner/repo is checked out in a directory named after the repo
@@ -62,7 +63,7 @@ export function EditWorkspaceDialog({ workspace, onClose }: { workspace: Workspa
     e.preventDefault()
     const urls = filled.map((l) => l.url.trim())
     const urlTitles = Object.fromEntries(filled.filter((l) => l.title.trim()).map((l) => [l.url.trim(), l.title.trim()]))
-    edit.mutate([workspace.dir, { repos: repos.join(','), extra_dirs: extraDirs, description, short_name: shortName, group, browser_profile: browserProfile, primary_issue: primary, issues, urls, url_titles: urlTitles, ...(web ? {} : { terminal, page }), ...(web ? { left_pane: leftPane, right_pane: rightPane } : {}), ...(remote ? { host, remote_dir: remoteDir, tmux } : {}) }], { onSuccess: onClose })
+    edit.mutate([workspace.dir, { repos: repos.join(','), extra_dirs: extraDirs, description, short_name: shortName, group, browser_profile: browserProfile, primary_issue: primary, issues, jql, urls, url_titles: urlTitles, ...(web ? {} : { terminal, page }), ...(web ? { left_pane: leftPane, right_pane: rightPane } : {}), ...(remote ? { host, remote_dir: remoteDir, tmux } : {}) }], { onSuccess: onClose })
   }
 
   return (
@@ -103,6 +104,9 @@ export function EditWorkspaceDialog({ workspace, onClose }: { workspace: Workspa
             </Field>
             <Field label="other jiras">
               <ChipInput value={issues} onChange={setIssues} normalize={normalizeIssueKey} label="add an issue key" />
+            </Field>
+            <Field label="jql">
+              <Input value={jql} onChange={(e) => setJql(e.target.value)} placeholder="also link the issues it matches" aria-label="jql" />
             </Field>
             {!web && (
               <Field label="urls">
