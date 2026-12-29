@@ -186,12 +186,13 @@ def new_workspace(
     command: str | None = None,
     group: str | None = None,
     focus: bool = True,
+    profile: str | None = None,
 ) -> str:
     """Open a workspace named name in cwd, showing layout (see build_layout) or running command.
 
     The layout's panes are made by splitting, so a leaf's cwd and command are typed into its
     shell. It goes in the workspace group called group, or else in the cmux.group setting's.
-    Returns the workspace id.
+    Its browser tabs use the browser profile called profile, when given. Returns the workspace id.
     """
     args = ["workspace", "create", "--name", name, "--cwd", cwd]
     if focus:
@@ -201,6 +202,12 @@ def new_workspace(
     group = group or config.resolve("cmux.group")[0]
     if group:
         run_json(cmux, ["workspace", "group", ensure_group(cmux, group), "add", "--workspace", workspace], f"add {name} to {group}")
+    # before any browser tab, as a tab takes the profile the workspace has when it's made
+    if profile:
+        try:
+            set_browser_profile(cmux, workspace, profile)
+        except click.ClickException as e:
+            click.echo(f"{name}: {e.format_message()}; continuing", err=True)
     if layout is None:
         layout = {"pane": {"surfaces": [{"type": "terminal", "name": "claude", "command": command}]}}
     # the new workspace comes with a terminal; a browser first leaf replaces it
@@ -210,6 +217,26 @@ def new_workspace(
     if to_focus and focus:
         run_json(cmux, ["pane", to_focus[0], "focus"], "focus a cmux pane")
     return workspace
+
+
+def find_browser_profile(cmux: str, profile: str) -> str:
+    """The id of the browser profile with that name, ignoring case, or id."""
+    found = run_json(cmux, ["browser", "profile", "list"], "list cmux browser profiles")
+    profiles = found["browser_profiles"] if isinstance(found, dict) else found
+    for row in profiles:
+        if profile == row.get("id") or profile.casefold() == str(row.get("name")).casefold():
+            return row["id"]
+    names = ", ".join(str(row.get("name")) for row in profiles)
+    raise click.ClickException(f"no cmux browser profile {profile!r} (there is: {names})")
+
+
+def set_browser_profile(cmux: str, workspace: str, profile: str) -> None:
+    """Make browser tabs opened in workspace from now on use profile; an empty one clears that."""
+    if not profile:
+        args = ["browser-profile", "clear-workspace-default"]
+    else:
+        args = ["browser-profile", "set-workspace-default", "--browserProfile", find_browser_profile(cmux, profile)]
+    run_json(cmux, [*args, "--target", workspace], f"set the browser profile of cmux workspace {workspace}")
 
 
 def find_workspace(cmux: str, title: str) -> str | None:

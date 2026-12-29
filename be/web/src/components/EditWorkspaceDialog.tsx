@@ -31,6 +31,7 @@ export function EditWorkspaceDialog({ workspace, onClose }: { workspace: Workspa
   const [description, setDescription] = useState(workspace.description)
   const [shortName, setShortName] = useState(workspace.short_name ?? '')
   const [group, setGroup] = useState(workspace.group ?? '')
+  const [browserProfile, setBrowserProfile] = useState(workspace.browser_profile ?? '')
   const [primary, setPrimary] = useState(workspace.primary_issue ?? '')
   // one row per link, its title and url edited together
   const [links, setLinks] = useState(() => (workspace.urls ?? []).map((url) => ({ title: workspace.url_titles?.[url] ?? '', url })))
@@ -59,7 +60,7 @@ export function EditWorkspaceDialog({ workspace, onClose }: { workspace: Workspa
     e.preventDefault()
     const urls = filled.map((l) => l.url.trim())
     const urlTitles = Object.fromEntries(filled.filter((l) => l.title.trim()).map((l) => [l.url.trim(), l.title.trim()]))
-    edit.mutate([workspace.dir, { repos: repos.join(','), extra_dirs: extraDirs, description, short_name: shortName, group, primary_issue: primary, issues, urls, url_titles: urlTitles, ...(web ? { left_pane: leftPane, right_pane: rightPane } : {}), ...(remote ? { host, remote_dir: remoteDir, tmux } : {}) }], { onSuccess: onClose })
+    edit.mutate([workspace.dir, { repos: repos.join(','), extra_dirs: extraDirs, description, short_name: shortName, group, browser_profile: browserProfile, primary_issue: primary, issues, urls, url_titles: urlTitles, ...(web ? { left_pane: leftPane, right_pane: rightPane } : {}), ...(remote ? { host, remote_dir: remoteDir, tmux } : {}) }], { onSuccess: onClose })
   }
 
   return (
@@ -156,6 +157,14 @@ export function EditWorkspaceDialog({ workspace, onClose }: { workspace: Workspa
                 value={group}
                 placeholder="cmux group, instead of the cmux.group setting"
                 onChange={(e) => setGroup(e.target.value)}
+              />
+            </Field>
+            <Field label="browser profile">
+              <Input
+                value={browserProfile}
+                placeholder="cmux profile its browser tabs use"
+                aria-label="browser profile"
+                onChange={(e) => setBrowserProfile(e.target.value)}
               />
             </Field>
             <Field label="description">

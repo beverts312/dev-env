@@ -232,21 +232,35 @@ def open_root(root: Path, model: str | None = None, window: str | None = None) -
         model, _ = config.resolve("claude.model")
     binary = cmux.start()
     name = cmux_name(root)
+    profile = read_manifest(root).get("browser_profile")
     if cmux.focus_existing(binary, name):
+        apply_browser_profile(binary, name, profile)
         return
     ensure_notes(root)
     details = workspace_details(root)
     if details["type"] == "remote":
         command = remote_command(root.name, details.get("host", ""), details.get("remote_dir", ""), details.get("tmux", True))
         layout = build_remote_layout(root, command, workspace_links(root))
-        cmux.new_workspace(binary, name, str(root), layout=layout, group=details.get("group"))
+        cmux.new_workspace(binary, name, str(root), layout=layout, group=details.get("group"), profile=profile)
         return
     if details["type"] == "web":
         layout = build_web_layout(details.get("left_pane", []), details.get("right_pane", []))
-        cmux.new_workspace(binary, name, str(notes_dir()), layout=layout, group=details.get("group"))
+        cmux.new_workspace(binary, name, str(notes_dir()), layout=layout, group=details.get("group"), profile=profile)
         return
     layout = build_layout(root, [Path(d) for d in details["extra_dirs"]], model or "", workspace_links(root))
-    cmux.new_workspace(binary, name, str(root), layout=layout, group=details.get("group"))
+    cmux.new_workspace(binary, name, str(root), layout=layout, group=details.get("group"), profile=profile)
+
+
+def apply_browser_profile(binary: str, name: str, profile: str | None) -> None:
+    """Set the saved profile on the open workspace called name, warning if cmux can't."""
+    if not profile:
+        return
+    try:
+        workspace = cmux.find_workspace(binary, name)
+        if workspace:
+            cmux.set_browser_profile(binary, workspace, profile)
+    except click.ClickException as e:
+        click.echo(f"{name}: {e.format_message()}; continuing", err=True)
 
 
 def start_work(root: Path, key: str, model: str | None = None, window: str | None = None) -> None:
@@ -367,6 +381,7 @@ def write_manifest(
     host: str = "",
     remote_dir: str = "",
     tmux: bool = True,
+    browser_profile: str = "",
 ) -> Path:
     manifest = {
         "name": root.name,
@@ -385,6 +400,8 @@ def write_manifest(
         manifest["remote_dir"] = remote_dir.strip()
     if not tmux:
         manifest["tmux"] = False
+    if browser_profile.strip():
+        manifest["browser_profile"] = browser_profile.strip()
     if issue_name:
         manifest["issue_name"] = issue_name
     path = root / MANIFEST
@@ -429,6 +446,8 @@ def workspace_details(root: Path) -> dict:
         details["short_name"] = manifest["short_name"]
     if manifest.get("group"):
         details["group"] = manifest["group"]
+    if manifest.get("browser_profile"):
+        details["browser_profile"] = manifest["browser_profile"]
     if manifest.get("primary_issue"):
         details["primary_issue"] = manifest["primary_issue"]
     if manifest.get("issues"):
@@ -533,6 +552,29 @@ def set_group(root: Path, group: str) -> None:
     else:
         manifest.pop("group", None)
     (root / MANIFEST).write_text(yaml.safe_dump(manifest, sort_keys=False))
+
+
+def set_browser_profile(root: Path, profile: str) -> None:
+    """Save the cmux browser profile, by name or id, the workspace's browser tabs use; an empty one
+    clears it. With cmux running, an unknown one is refused and an open workspace changes at once;
+    tabs already open keep theirs."""
+    manifest = read_manifest(root) or {"name": root.name}
+    profile = profile.strip()
+    if profile == (manifest.get("browser_profile") or ""):
+        return
+    binary = cmux.find_cmux()
+    ready = cmux.cmux_ready(binary)
+    if ready and profile:
+        cmux.find_browser_profile(binary, profile)
+    if profile:
+        manifest["browser_profile"] = profile
+    else:
+        manifest.pop("browser_profile", None)
+    (root / MANIFEST).write_text(yaml.safe_dump(manifest, sort_keys=False))
+    if ready:
+        workspace = cmux.find_workspace(binary, cmux_name(root))
+        if workspace:
+            cmux.set_browser_profile(binary, workspace, profile)
 
 
 def set_short_name(root: Path, short_name: str) -> None:
@@ -836,6 +878,7 @@ def workspace_links(root: Path) -> list[tuple[str, str]]:
 @click.option("--host", default="", help="A remote workspace's ssh host: an alias or user@address.")
 @click.option("--remote-dir", default="", help="Where a remote workspace's shell starts on the host.")
 @click.option("--no-tmux", is_flag=True, help="Don't run a remote workspace's shell in tmux.")
+@click.option("--browser-profile", default="", help="The cmux browser profile, by name, its browser tabs use.")
 @config.option("claude.model", "--model", help="Claude model, passed as claude --model.")
 @config.option("work_org", "--org", help="GitHub org for the repos.")
 @config.option(
@@ -855,6 +898,7 @@ def create(
     host: str,
     remote_dir: str,
     no_tmux: bool,
+    browser_profile: str,
     parent: str | None,
     model: str,
     org: str | None,
@@ -875,7 +919,7 @@ def create(
     create_workspace(
         work_dir, repos, extra_dirs, description, parent, model, org, window,
         type=type_, left_pane=list(left_urls), right_pane=list(right_urls),
-        host=host, remote_dir=remote_dir, tmux=not no_tmux,
+        host=host, remote_dir=remote_dir, tmux=not no_tmux, browser_profile=browser_profile,
     )
 
 
@@ -895,6 +939,7 @@ def create_workspace(
     host: str = "",
     remote_dir: str = "",
     tmux: bool = True,
+    browser_profile: str = "",
 ) -> None:
     """Clone repos into work_dir and open it in cmux.
 
@@ -912,9 +957,9 @@ def create_workspace(
         ensure_notes(root)
         if issue_name is None:
             issue_name = fetch_issue_name(root.name)
-        write_manifest(root, description, [], issue_name, type, host=host, remote_dir=remote_dir, tmux=tmux)
+        write_manifest(root, description, [], issue_name, type, host=host, remote_dir=remote_dir, tmux=tmux, browser_profile=browser_profile)
         layout = build_remote_layout(root, remote_command(root.name, host, remote_dir.strip(), tmux), workspace_links(root))
-        cmux.new_workspace(cmux.start(), issue_name or root.name, str(root), layout=layout)
+        cmux.new_workspace(cmux.start(), issue_name or root.name, str(root), layout=layout, profile=browser_profile)
         return
     if host or remote_dir:
         raise click.UsageError("a host and remote dir are only for a remote workspace")
@@ -926,10 +971,11 @@ def create_workspace(
         ensure_notes(root)
         if issue_name is None:
             issue_name = fetch_issue_name(root.name)
-        write_manifest(root, description, [], issue_name, type, left_pane, right_pane)
+        write_manifest(root, description, [], issue_name, type, left_pane, right_pane, browser_profile=browser_profile)
         cmux.new_workspace(
             cmux.start(), issue_name or root.name, str(notes_dir()),
             layout=build_web_layout(clean_urls(left_pane), clean_urls(right_pane)),
+            profile=browser_profile,
         )
         return
     repo_names = parse_csv(repos)
@@ -940,7 +986,7 @@ def create_workspace(
     ensure_notes(root)
     if issue_name is None:
         issue_name = fetch_issue_name(root.name)
-    write_manifest(root, description, dirs, issue_name)
+    write_manifest(root, description, dirs, issue_name, browser_profile=browser_profile)
     os.chdir(root)
 
     for repo in repo_names:
@@ -948,7 +994,7 @@ def create_workspace(
             click.echo(f"clone of {repo} failed; continuing", err=True)
 
     binary = cmux.start()
-    cmux.new_workspace(binary, issue_name or root.name, str(root), layout=build_layout(root, dirs, model, workspace_links(root)))
+    cmux.new_workspace(binary, issue_name or root.name, str(root), layout=build_layout(root, dirs, model, workspace_links(root)), profile=browser_profile)
 
 
 def unsaved_work(checkout: Path) -> bool:

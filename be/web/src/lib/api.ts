@@ -66,6 +66,8 @@ export type Workspace = {
   short_name?: string
   // the cmux group it opens in instead of cmux.group, when set
   group?: string
+  // the cmux browser profile its browser tabs use, when set
+  browser_profile?: string
   // set when the primary issue isn't the one the workspace is named for
   primary_issue?: string
   // the secondary issues
@@ -398,6 +400,7 @@ export const api = {
     host?: string
     remote_dir?: string
     tmux?: boolean
+    browser_profile?: string
   }) => request<Done>('POST', '/workspaces', fields),
   linkWorkspace: (name: string, key: string) =>
     request<Done>('POST', `/workspaces/${segment(name)}/link`, { key }),
@@ -419,6 +422,7 @@ export const api = {
     host?: string
     remote_dir?: string
     tmux?: boolean
+    browser_profile?: string
   }) => request<Done>('PUT', `/workspaces/${segment(name)}`, fields),
   workspaceSessions: (name: string) =>
     request<{ sessions: ClaudeSession[] }>('GET', `/workspaces/${segment(name)}/sessions`),

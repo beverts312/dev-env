@@ -594,6 +594,8 @@ class NewWorkspace(BaseModel):
     host: str = ""
     remote_dir: str = ""
     tmux: bool = True
+    # the cmux browser profile its browser tabs use
+    browser_profile: str = ""
 
 
 @router.post("/workspaces")
@@ -628,6 +630,7 @@ def create_workspace(body: NewWorkspace, request: Request) -> dict:
                     body.host.strip(),
                     body.remote_dir.strip(),
                     body.tmux,
+                    body.browser_profile.strip(),
                 )
             finally:
                 os.chdir(cwd)
@@ -728,6 +731,8 @@ class EditedWorkspace(BaseModel):
     host: str | None = None
     remote_dir: str | None = None
     tmux: bool | None = None
+    # the cmux browser profile its browser tabs use, saved when given; empty clears it
+    browser_profile: str | None = None
 
 
 @router.put("/workspaces/{name}")
@@ -753,6 +758,8 @@ def edit_workspace(name: str, body: EditedWorkspace, request: Request) -> dict:
                 ws.set_short_name(root, body.short_name)
             if body.group is not None:
                 ws.set_group(root, body.group)
+            if body.browser_profile is not None:
+                ws.set_browser_profile(root, body.browser_profile)
             done = ws.edit_workspace(root, body.repos.strip(), body.extra_dirs.strip(), body.description.strip(), org)
             if body.primary_issue is not None or body.issues is not None:
                 manifest = ws.read_manifest(root)

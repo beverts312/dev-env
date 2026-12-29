@@ -52,6 +52,7 @@ export function WorkspaceDialog({
   const [repos, setRepos] = useState<string[]>([]);
   const [extraDirs, setExtraDirs] = useState("");
   const [description, setDescription] = useState("");
+  const [browserProfile, setBrowserProfile] = useState("");
   const [linkTo, setLinkTo] = useState(workspaces[0] ?? "");
   const create = useAction(api.createWorkspace, ["workspaces", "jira"]);
   const link = useAction(api.linkWorkspace, ["workspaces", "jira"]);
@@ -77,6 +78,7 @@ export function WorkspaceDialog({
           repos: type === "default" ? repos.join(",") : "",
           extra_dirs: type === "default" ? extraDirs : "",
           description,
+          browser_profile: browserProfile.trim(),
           type,
           left_pane: type === "web" ? leftPane : [],
           right_pane: type === "web" ? rightPane : [],
@@ -228,6 +230,14 @@ export function WorkspaceDialog({
                   </Field>
                 </>
               )}
+              <Field label="browser profile">
+                <Input
+                  value={browserProfile}
+                  onChange={(e) => setBrowserProfile(e.target.value)}
+                  placeholder="cmux profile name, or blank"
+                  aria-label="browser profile"
+                />
+              </Field>
               <Field label="description">
                 <Input
                   value={description}

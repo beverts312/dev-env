@@ -347,3 +347,39 @@ def test_claude_is_not_started_for_a_remote_workspace(tmp_path):
         ws.start_work(tmp_path, "ACME-1")
     with pytest.raises(click.ClickException, match="remote workspace"):
         ws.resume_session(tmp_path, tmp_path, "abc")
+
+
+def test_browser_profile_is_set_before_any_browser_tab(monkeypatch):
+    from be import cmux
+
+    calls = []
+
+    def run_json(binary, args, what):
+        calls.append(args)
+        if args[:3] == ["browser", "profile", "list"]:
+            return {"browser_profiles": [{"id": "p1", "name": "Work"}]}
+        return {"id": "grp", "workspace_id": "ws_1", "tab_id": "t", "pane_id": "p", "terminal_id": "x"}
+
+    monkeypatch.setattr(cmux, "run_json", run_json)
+    layout = {"pane": {"surfaces": [{"type": "browser", "url": "https://a.test"}]}}
+    cmux.new_workspace("cmux", "n", "/tmp", layout=layout, group="g", profile="work")
+    setting = ["browser-profile", "set-workspace-default", "--browserProfile", "p1", "--target", "ws_1"]
+    assert calls.index(setting) < next(i for i, a in enumerate(calls) if a[:3] == ["tab", "create", "browser"])
+    with pytest.raises(click.ClickException, match="there is: Work"):
+        cmux.find_browser_profile("cmux", "nope")
+
+
+def test_browser_profile_is_saved_and_applied_to_the_open_workspace(tmp_path, monkeypatch):
+    from be import cmux
+
+    applied = []
+    monkeypatch.setattr(cmux, "find_cmux", lambda: "cmux")
+    monkeypatch.setattr(cmux, "cmux_ready", lambda binary: True)
+    monkeypatch.setattr(cmux, "find_browser_profile", lambda binary, profile: "p1")
+    monkeypatch.setattr(cmux, "find_workspace", lambda binary, name: "ws_1")
+    monkeypatch.setattr(cmux, "set_browser_profile", lambda binary, ws_id, profile: applied.append((ws_id, profile)))
+    ws.set_browser_profile(tmp_path, " work ")
+    assert ws.workspace_details(tmp_path)["browser_profile"] == "work"
+    ws.set_browser_profile(tmp_path, "")
+    assert "browser_profile" not in ws.read_manifest(tmp_path)
+    assert applied == [("ws_1", "work"), ("ws_1", "")]

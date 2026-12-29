@@ -45,6 +45,7 @@ describe('WorkspaceTable', () => {
         description: '',
         short_name: '',
         group: '',
+        browser_profile: '',
         primary_issue: '',
         issues: [],
         urls: [],
