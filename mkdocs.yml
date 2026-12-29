@@ -1,0 +1,14 @@
+site_name: Dev env
+site_description: Common things Bailey uses across machines
+nav:
+  - Home: index.md
+  - Dev container: dev-container.md
+  - be:
+      - Overview: be/index.md
+      - Commands: be/commands.md
+      - be server: be/server.md
+      - Configuration: be/configuration.md
+      - Development: be/development.md
+  - Chrome extension: chrome-extension.md
+plugins:
+  - techdocs-core

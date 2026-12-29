@@ -1,0 +1,16 @@
+apiVersion: backstage.io/v1alpha1
+kind: Component
+metadata:
+  name: dev-env
+  description: Bailey's development environment, with the be command line tool and web app
+  annotations:
+    github.com/project-slug: beverts312/dev-env
+    backstage.io/techdocs-ref: dir:.
+  tags:
+    - python
+    - react
+    - typescript
+spec:
+  type: tool
+  owner: user:bailey
+  lifecycle: experimental

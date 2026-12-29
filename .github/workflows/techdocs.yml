@@ -1,0 +1,30 @@
+name: TechDocs
+
+# Builds the docs, and publishes them to Backstage from main. See
+# https://github.com/beverts312/backstage-v2/blob/main/docs/techdocs.md
+
+on:
+  pull_request:
+    paths: &paths
+      - docs/**
+      - mkdocs.yml
+      - .github/workflows/techdocs.yml
+  push:
+    branches: [main]
+    paths: *paths
+  workflow_dispatch:
+
+# Never stop a run halfway through publishing.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  docs:
+    uses: beverts312/backstage-v2/.github/workflows/techdocs-publish.yml@main
+    with:
+      entity: default/component/dev-env
