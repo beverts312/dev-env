@@ -68,6 +68,9 @@ export type Workspace = {
   group?: string
   // the cmux browser profile its browser tabs use, when set
   browser_profile?: string
+  // set when it says whether it opens with a terminal and its page
+  terminal?: boolean
+  page?: boolean
   // set when the primary issue isn't the one the workspace is named for
   primary_issue?: string
   // the secondary issues
@@ -147,6 +150,9 @@ export type Meta = {
   config_path: string
   // the pages setting's pages, each showing what its skill last wrote
   pages: { name: string; icon: string }[]
+  // whether a workspace that doesn't say opens with a terminal and its page
+  terminal: boolean
+  page: boolean
 }
 
 // A page showing the newest file its skill wrote, and how the skill's last run went
@@ -401,6 +407,8 @@ export const api = {
     remote_dir?: string
     tmux?: boolean
     browser_profile?: string
+    terminal?: boolean
+    page?: boolean
   }) => request<Done>('POST', '/workspaces', fields),
   linkWorkspace: (name: string, key: string) =>
     request<Done>('POST', `/workspaces/${segment(name)}/link`, { key }),
@@ -423,6 +431,8 @@ export const api = {
     remote_dir?: string
     tmux?: boolean
     browser_profile?: string
+    terminal?: boolean
+    page?: boolean
   }) => request<Done>('PUT', `/workspaces/${segment(name)}`, fields),
   workspaceSessions: (name: string) =>
     request<{ sessions: ClaudeSession[] }>('GET', `/workspaces/${segment(name)}/sessions`),

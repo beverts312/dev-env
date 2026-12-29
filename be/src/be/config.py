@@ -79,6 +79,20 @@ SETTINGS = {
             "300",
         ),
         Setting("ws.dir", "WS_DIR", "Parent directory for workspaces"),
+        Setting(
+            "ws.terminal",
+            "BE_WS_TERMINAL",
+            "Open a terminal pane under claude (or ssh) when opening a workspace: true or false",
+            "true",
+            choices=("true", "false"),
+        ),
+        Setting(
+            "ws.page",
+            "BE_WS_PAGE",
+            "Open the workspace's `be server` page in a browser tab when opening a workspace: true or false",
+            "true",
+            choices=("true", "false"),
+        ),
         Setting("todo.dir", "BE_TODO_DIR", "Directory that holds the todo markdown files", "~/notes/todos"),
         Setting("notes.dir", "BE_NOTES_DIR", "Notes directory the server's notes button opens in VS Code", "~/notes"),
         Setting("people.dir", "BE_PEOPLE_DIR", "Directory that holds a folder of notes for each person", "~/notes/brain/people"),
@@ -326,6 +340,15 @@ BOOLEANS = {"true": True, "yes": True, "on": True, "1": True}
 BOOLEANS |= {"false": False, "no": False, "off": False, "0": False}
 
 
+def enabled(key: str) -> bool:
+    """The value of a true or false setting."""
+    value, source = resolve(key)
+    on = BOOLEANS.get(str(value).lower())
+    if on is None:
+        raise click.ClickException(f"{key} ({source}) must be true or false, not {value!r}")
+    return on
+
+
 def interactive_option(help: str):
     """The -i/--interactive flag, with -I/--no-interactive to override the setting."""
     return click.option(
@@ -344,8 +367,4 @@ def interactive(flag: bool | None) -> bool:
     """The flag if given, else the interactive setting when stdin and stdout are a terminal."""
     if flag is not None:
         return flag
-    value, source = resolve("interactive")
-    on = BOOLEANS.get(str(value).lower())
-    if on is None:
-        raise click.ClickException(f"interactive ({source}) must be true or false, not {value!r}")
-    return on and in_terminal()
+    return enabled("interactive") and in_terminal()

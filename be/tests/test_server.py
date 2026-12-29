@@ -306,7 +306,7 @@ def test_create_workspace(serve, tmp_path, monkeypatch):
     cwd = os.getcwd()
     form = {"name": "ACME-12", "repos": "api, web", "extra_dirs": "", "description": "d", "issue_name": "Fix login"}
     assert c.post("/api/workspaces", json=form).json() == {"message": "created ACME-12"}
-    assert created == [("ACME-12", "api, web", "", "d", str(spaces), "claude-opus-5-5", None, None, "Fix login", "default", [], [], "", "", True, "")]
+    assert created == [("ACME-12", "api, web", "", "d", str(spaces), "claude-opus-5-5", None, None, "Fix login", "default", [], [], "", "", True, "", None, None)]
     # the server stays where it was
     assert os.getcwd() == cwd
     resp = c.post("/api/workspaces", json={**form, "name": "taken"})

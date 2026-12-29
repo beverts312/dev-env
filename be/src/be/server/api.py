@@ -173,7 +173,16 @@ def meta(request: Request) -> dict:
     except click.ClickException as e:
         log.warning("reading the pages setting failed: %s", e.format_message())
         pages = []
+    opens = {}
+    for key in ("terminal", "page"):
+        try:
+            opens[key] = config.enabled(f"ws.{key}")
+        except click.ClickException as e:
+            log.warning("reading the ws.%s setting failed: %s", key, e.format_message())
+            opens[key] = True
     return {
+        # what a workspace that doesn't say opens with
+        **opens,
         "agent": s.review_agent(None),
         "agents": list(pr.AGENTS),
         "config_path": str(config.config_path()),
@@ -596,6 +605,9 @@ class NewWorkspace(BaseModel):
     tmux: bool = True
     # the cmux browser profile its browser tabs use
     browser_profile: str = ""
+    # whether it opens with a terminal and its page; unset follows ws.terminal and ws.page
+    terminal: bool | None = None
+    page: bool | None = None
 
 
 @router.post("/workspaces")
@@ -631,6 +643,8 @@ def create_workspace(body: NewWorkspace, request: Request) -> dict:
                     body.remote_dir.strip(),
                     body.tmux,
                     body.browser_profile.strip(),
+                    body.terminal,
+                    body.page,
                 )
             finally:
                 os.chdir(cwd)
@@ -733,6 +747,9 @@ class EditedWorkspace(BaseModel):
     tmux: bool | None = None
     # the cmux browser profile its browser tabs use, saved when given; empty clears it
     browser_profile: str | None = None
+    # whether it opens with a terminal and its page, saved when given
+    terminal: bool | None = None
+    page: bool | None = None
 
 
 @router.put("/workspaces/{name}")
@@ -760,6 +777,8 @@ def edit_workspace(name: str, body: EditedWorkspace, request: Request) -> dict:
                 ws.set_group(root, body.group)
             if body.browser_profile is not None:
                 ws.set_browser_profile(root, body.browser_profile)
+            if body.terminal is not None or body.page is not None:
+                ws.set_opens(root, body.terminal, body.page)
             done = ws.edit_workspace(root, body.repos.strip(), body.extra_dirs.strip(), body.description.strip(), org)
             if body.primary_issue is not None or body.issues is not None:
                 manifest = ws.read_manifest(root)

@@ -22,7 +22,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
-import { useAction } from "@/hooks/queries";
+import { useAction, useMeta } from "@/hooks/queries";
 import { api, type Issue } from "@/lib/api";
 
 const ON = "data-[state=on]:bg-primary data-[state=on]:text-primary-foreground";
@@ -53,6 +53,9 @@ export function WorkspaceDialog({
   const [extraDirs, setExtraDirs] = useState("");
   const [description, setDescription] = useState("");
   const [browserProfile, setBrowserProfile] = useState("");
+  // left unset unless ticked or unticked, so the workspace follows the settings
+  const [terminal, setTerminal] = useState<boolean>();
+  const [page, setPage] = useState<boolean>();
   const [linkTo, setLinkTo] = useState(workspaces[0] ?? "");
   const create = useAction(api.createWorkspace, ["workspaces", "jira"]);
   const link = useAction(api.linkWorkspace, ["workspaces", "jira"]);
@@ -80,6 +83,7 @@ export function WorkspaceDialog({
           description,
           browser_profile: browserProfile.trim(),
           type,
+          ...(type !== "web" ? { terminal, page } : {}),
           left_pane: type === "web" ? leftPane : [],
           right_pane: type === "web" ? rightPane : [],
           ...(type === "remote"
@@ -230,6 +234,14 @@ export function WorkspaceDialog({
                   </Field>
                 </>
               )}
+              {type !== "web" && (
+                <OpenFields
+                  terminal={terminal}
+                  setTerminal={setTerminal}
+                  page={page}
+                  setPage={setPage}
+                />
+              )}
               <Field label="browser profile">
                 <Input
                   value={browserProfile}
@@ -273,6 +285,41 @@ export function WorkspaceDialog({
         </form>
       </DialogContent>
     </Dialog>
+  );
+}
+
+// What opening the workspace includes; one left unset shows the ws.terminal or ws.page setting
+export function OpenFields({
+  terminal,
+  setTerminal,
+  page,
+  setPage,
+}: {
+  terminal?: boolean;
+  setTerminal: (value: boolean) => void;
+  page?: boolean;
+  setPage: (value: boolean) => void;
+}) {
+  const meta = useMeta().data;
+  return (
+    <Field label="opens with">
+      <Label className="font-normal">
+        <input
+          type="checkbox"
+          checked={terminal ?? meta?.terminal ?? true}
+          onChange={(e) => setTerminal(e.target.checked)}
+        />{" "}
+        a terminal pane
+      </Label>
+      <Label className="font-normal">
+        <input
+          type="checkbox"
+          checked={page ?? meta?.page ?? true}
+          onChange={(e) => setPage(e.target.checked)}
+        />{" "}
+        the workspace page in the browser
+      </Label>
+    </Field>
   );
 }
 

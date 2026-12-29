@@ -13,7 +13,7 @@ import {
 import { RepoPicker } from '@/components/RepoPicker'
 import { ChipInput, normalizeIssueKey, normalizeLink } from '@/components/ChipInput'
 import { Input } from '@/components/ui/input'
-import { Field, RemoteFields } from '@/components/WorkspaceDialog'
+import { Field, OpenFields, RemoteFields } from '@/components/WorkspaceDialog'
 import { useAction } from '@/hooks/queries'
 import { api, type Workspace } from '@/lib/api'
 
@@ -32,6 +32,8 @@ export function EditWorkspaceDialog({ workspace, onClose }: { workspace: Workspa
   const [shortName, setShortName] = useState(workspace.short_name ?? '')
   const [group, setGroup] = useState(workspace.group ?? '')
   const [browserProfile, setBrowserProfile] = useState(workspace.browser_profile ?? '')
+  const [terminal, setTerminal] = useState(workspace.terminal)
+  const [page, setPage] = useState(workspace.page)
   const [primary, setPrimary] = useState(workspace.primary_issue ?? '')
   // one row per link, its title and url edited together
   const [links, setLinks] = useState(() => (workspace.urls ?? []).map((url) => ({ title: workspace.url_titles?.[url] ?? '', url })))
@@ -60,7 +62,7 @@ export function EditWorkspaceDialog({ workspace, onClose }: { workspace: Workspa
     e.preventDefault()
     const urls = filled.map((l) => l.url.trim())
     const urlTitles = Object.fromEntries(filled.filter((l) => l.title.trim()).map((l) => [l.url.trim(), l.title.trim()]))
-    edit.mutate([workspace.dir, { repos: repos.join(','), extra_dirs: extraDirs, description, short_name: shortName, group, browser_profile: browserProfile, primary_issue: primary, issues, urls, url_titles: urlTitles, ...(web ? { left_pane: leftPane, right_pane: rightPane } : {}), ...(remote ? { host, remote_dir: remoteDir, tmux } : {}) }], { onSuccess: onClose })
+    edit.mutate([workspace.dir, { repos: repos.join(','), extra_dirs: extraDirs, description, short_name: shortName, group, browser_profile: browserProfile, primary_issue: primary, issues, urls, url_titles: urlTitles, ...(web ? {} : { terminal, page }), ...(web ? { left_pane: leftPane, right_pane: rightPane } : {}), ...(remote ? { host, remote_dir: remoteDir, tmux } : {}) }], { onSuccess: onClose })
   }
 
   return (
@@ -159,6 +161,7 @@ export function EditWorkspaceDialog({ workspace, onClose }: { workspace: Workspa
                 onChange={(e) => setGroup(e.target.value)}
               />
             </Field>
+            {!web && <OpenFields terminal={terminal} setTerminal={setTerminal} page={page} setPage={setPage} />}
             <Field label="browser profile">
               <Input
                 value={browserProfile}
@@ -171,6 +174,10 @@ export function EditWorkspaceDialog({ workspace, onClose }: { workspace: Workspa
               <Input value={description} onChange={(e) => setDescription(e.target.value)} />
             </Field>
           </div>
+
+          {(terminal !== workspace.terminal || page !== workspace.page) && (
+            <p className="text-sm text-muted-foreground">What it opens with changes the next time it opens.</p>
+          )}
 
           {remoteChange && <p className="text-sm text-muted-foreground">It connects this way the next time it opens.</p>}
 

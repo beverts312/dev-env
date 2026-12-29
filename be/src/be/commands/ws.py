@@ -382,6 +382,8 @@ def write_manifest(
     remote_dir: str = "",
     tmux: bool = True,
     browser_profile: str = "",
+    terminal: bool | None = None,
+    page: bool | None = None,
 ) -> Path:
     manifest = {
         "name": root.name,
@@ -402,6 +404,9 @@ def write_manifest(
         manifest["tmux"] = False
     if browser_profile.strip():
         manifest["browser_profile"] = browser_profile.strip()
+    for key, value in (("terminal", terminal), ("page", page)):
+        if value is not None:
+            manifest[key] = value
     if issue_name:
         manifest["issue_name"] = issue_name
     path = root / MANIFEST
@@ -448,6 +453,9 @@ def workspace_details(root: Path) -> dict:
         details["group"] = manifest["group"]
     if manifest.get("browser_profile"):
         details["browser_profile"] = manifest["browser_profile"]
+    for key in ("terminal", "page"):
+        if isinstance(manifest.get(key), bool):
+            details[key] = manifest[key]
     if manifest.get("primary_issue"):
         details["primary_issue"] = manifest["primary_issue"]
     if manifest.get("issues"):
@@ -551,6 +559,22 @@ def set_group(root: Path, group: str) -> None:
         manifest["group"] = group
     else:
         manifest.pop("group", None)
+    (root / MANIFEST).write_text(yaml.safe_dump(manifest, sort_keys=False))
+
+
+def opens(root: Path, key: str) -> bool:
+    """Whether opening root's workspace includes its terminal or page: what its manifest says, else
+    the ws.terminal or ws.page setting."""
+    value = read_manifest(root).get(key)
+    return value if isinstance(value, bool) else config.enabled(f"ws.{key}")
+
+
+def set_opens(root: Path, terminal: bool | None, page: bool | None) -> None:
+    """Save whether the workspace opens with a terminal and its page; None leaves one as it is."""
+    manifest = read_manifest(root) or {"name": root.name}
+    for key, value in (("terminal", terminal), ("page", page)):
+        if value is not None:
+            manifest[key] = value
     (root / MANIFEST).write_text(yaml.safe_dump(manifest, sort_keys=False))
 
 
@@ -764,8 +788,16 @@ def prompt_create(
     return work_dir, repos, extra_dirs, description
 
 
+def with_terminal(top: dict, root: Path) -> dict:
+    """top with a terminal at root underneath, unless that is turned off (see opens)."""
+    if not opens(root, "terminal"):
+        return top
+    return {"direction": "vertical", "children": [top, terminal_pane("shell", root)]}
+
+
 def build_layout(root: Path, extra_dirs: list[Path], model: str = "", links: list[tuple[str, str]] = ()) -> dict:
-    """claude on the left and a tab per link on the right, with a terminal at root underneath.
+    """claude on the left and a tab per link on the right, with a terminal at root underneath
+    (see with_terminal).
 
     links is (name, url) pairs; without any, claude takes the whole top.
     """
@@ -773,7 +805,7 @@ def build_layout(root: Path, extra_dirs: list[Path], model: str = "", links: lis
     if links:
         right = {"pane": {"surfaces": [{"type": "browser", "name": name, "url": url} for name, url in links]}}
         top = {"direction": "horizontal", "split": 0.5, "children": [top, right]}
-    return {"direction": "vertical", "children": [top, terminal_pane("shell", root)]}
+    return with_terminal(top, root)
 
 
 def remote_command(name: str, host: str, remote_dir: str = "", tmux: bool = True) -> str:
@@ -803,12 +835,13 @@ def remote_command(name: str, host: str, remote_dir: str = "", tmux: bool = True
 
 
 def build_remote_layout(root: Path, command: str, links: list[tuple[str, str]] = ()) -> dict:
-    """The ssh shell on the left and a tab per link on the right, with a local terminal underneath."""
+    """The ssh shell on the left and a tab per link on the right, with a local terminal underneath
+    (see with_terminal)."""
     top = terminal_pane("ssh", root, command=command, focus=True)
     if links:
         right = {"pane": {"surfaces": [{"type": "browser", "name": name, "url": url} for name, url in links]}}
         top = {"direction": "horizontal", "split": 0.5, "children": [top, right]}
-    return {"direction": "vertical", "children": [top, terminal_pane("shell", root)]}
+    return with_terminal(top, root)
 
 
 def build_web_layout(left: list[str], right: list[str]) -> dict:
@@ -843,9 +876,12 @@ def ensure_notes(root: Path) -> Path:
 
 
 def workspace_links(root: Path) -> list[tuple[str, str]]:
-    """The right pane's tabs, as (name, url) pairs: root's page in the BE UI, then its saved links."""
-    base, _ = config.resolve("be.url")
-    links = [("workspace", f"{(base or '').rstrip('/')}/workspaces/{urllib.parse.quote(root.name, safe='')}")]
+    """The right pane's tabs, as (name, url) pairs: root's page in the BE UI (unless turned off, see opens),
+    its notes, then its saved links."""
+    links = []
+    if opens(root, "page"):
+        base, _ = config.resolve("be.url")
+        links.append(("workspace", f"{(base or '').rstrip('/')}/workspaces/{urllib.parse.quote(root.name, safe='')}"))
     if (root / NOTES).is_file():
         links.append(("notes", (root / NOTES).resolve().as_uri()))
     manifest = read_manifest(root)
@@ -940,6 +976,8 @@ def create_workspace(
     remote_dir: str = "",
     tmux: bool = True,
     browser_profile: str = "",
+    terminal: bool | None = None,
+    page: bool | None = None,
 ) -> None:
     """Clone repos into work_dir and open it in cmux.
 
@@ -957,7 +995,7 @@ def create_workspace(
         ensure_notes(root)
         if issue_name is None:
             issue_name = fetch_issue_name(root.name)
-        write_manifest(root, description, [], issue_name, type, host=host, remote_dir=remote_dir, tmux=tmux, browser_profile=browser_profile)
+        write_manifest(root, description, [], issue_name, type, host=host, remote_dir=remote_dir, tmux=tmux, browser_profile=browser_profile, terminal=terminal, page=page)
         layout = build_remote_layout(root, remote_command(root.name, host, remote_dir.strip(), tmux), workspace_links(root))
         cmux.new_workspace(cmux.start(), issue_name or root.name, str(root), layout=layout, profile=browser_profile)
         return
@@ -986,7 +1024,7 @@ def create_workspace(
     ensure_notes(root)
     if issue_name is None:
         issue_name = fetch_issue_name(root.name)
-    write_manifest(root, description, dirs, issue_name, browser_profile=browser_profile)
+    write_manifest(root, description, dirs, issue_name, browser_profile=browser_profile, terminal=terminal, page=page)
     os.chdir(root)
 
     for repo in repo_names:

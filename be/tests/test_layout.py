@@ -71,6 +71,26 @@ def test_layout_without_links_gives_claude_the_top(tmp_path):
     assert surfaces(top)[0]["name"] == "claude"
 
 
+def test_terminal_and_workspace_page_can_be_turned_off(tmp_path, monkeypatch):
+    monkeypatch.setenv("BE_WS_TERMINAL", "false")
+    monkeypatch.setenv("BE_WS_PAGE", "false")
+    assert ws.workspace_links(tmp_path) == []
+    for layout in (ws.build_layout(tmp_path, []), ws.build_remote_layout(tmp_path, "ssh box")):
+        assert "children" not in layout
+
+
+def test_a_workspace_says_what_it_opens_with(tmp_path, monkeypatch):
+    ws.write_manifest(tmp_path, "", [], terminal=False, page=False)
+    assert ws.workspace_links(tmp_path) == []
+    assert "children" not in ws.build_layout(tmp_path, [])
+    # its own choice wins over the settings
+    monkeypatch.setenv("BE_WS_TERMINAL", "false")
+    ws.set_opens(tmp_path, True, None)
+    assert "children" in ws.build_layout(tmp_path, [])
+    details = ws.workspace_details(tmp_path)
+    assert (details["terminal"], details["page"]) == (True, False)
+
+
 def test_start_work_opens_plan_mode_pane(tmp_path, monkeypatch):
     from be import cmux
 
@@ -179,14 +199,14 @@ def test_link_primary_demotes_the_old_one(tmp_path, monkeypatch):
 def test_workspace_links_open_the_workspace_page(tmp_path, monkeypatch):
     from be import config
 
-    monkeypatch.setattr(config, "resolve", lambda name: ("http://be/", "default"))
+    monkeypatch.setenv("BE_URL", "http://be/")
     assert ws.workspace_links(tmp_path / "my proj") == [("workspace", "http://be/workspaces/my%20proj")]
 
 
 def test_saved_urls_become_more_tabs_and_must_be_web_links(tmp_path, monkeypatch):
     from be import config
 
-    monkeypatch.setattr(config, "resolve", lambda name: ("http://be", "default"))
+    monkeypatch.setenv("BE_URL", "http://be")
     ws.write_manifest(tmp_path, "", [])
     with pytest.raises(click.ClickException, match="not an http"):
         ws.set_urls(tmp_path, ["https://a.test/x", "ftp://nope"])
@@ -200,7 +220,7 @@ def test_saved_urls_become_more_tabs_and_must_be_web_links(tmp_path, monkeypatch
 def test_saved_urls_can_have_titles(tmp_path, monkeypatch):
     from be import config
 
-    monkeypatch.setattr(config, "resolve", lambda name: ("http://be", "default"))
+    monkeypatch.setenv("BE_URL", "http://be")
     ws.write_manifest(tmp_path, "", [])
     ws.set_urls(tmp_path, ["https://a.test/x", "http://b.test"], {"https://a.test/x": " Runbook ", "http://b.test": " ", "http://gone.test": "x"})
     assert ws.read_manifest(tmp_path)["url_titles"] == {"https://a.test/x": "Runbook"}
