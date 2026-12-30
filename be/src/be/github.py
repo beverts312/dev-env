@@ -134,6 +134,9 @@ fragment PrFields on PullRequest {
 }
 """
 
+# a PR's fields plus those, besides its title, that can name an issue
+ISSUE_PR_FIELDS = "... on PullRequest { ...PrFields headRefName body }"
+
 PR_SEARCH = """
 query($q: String!, $after: String) {
   search(query: $q, type: ISSUE, first: 25, after: $after) {
@@ -170,13 +173,19 @@ def authored_prs() -> list[dict]:
 def search_prs(qualifier: str) -> list[dict]:
     """Open PRs matching qualifier: number, repo, title, checks, approvals, draft, author,
     whether it's approved, whether auto-merge is enabled, and the repo's merge flag."""
+    prs = [pr_from_node(node) for node in search_nodes(qualifier, PR_SEARCH)]
+    return sorted(prs, key=lambda pr: (pr["repo"], pr["number"]))
+
+
+def search_nodes(qualifier: str, search_query: str) -> list[dict]:
+    """The open PRs matching qualifier, as search_query reads them, a page at a time."""
     query = f"is:pr is:open archived:false {qualifier}"
     nodes = []
     after = None
     # small pages, so no one request is heavy enough for GitHub to time out
     while True:
         cursor = ["-f", f"after={after}"] if after else []
-        result = run_gh("api", "graphql", "-f", f"query={PR_SEARCH}", *cursor, "-f", f"q={query}")
+        result = run_gh("api", "graphql", "-f", f"query={search_query}", *cursor, "-f", f"q={query}")
         if result.returncode != 0:
             raise click.ClickException(f"gh api graphql failed: {result.stderr.strip()}")
         try:
@@ -189,8 +198,7 @@ def search_prs(qualifier: str) -> list[dict]:
             break
         after = page["endCursor"]
     # the search index lags GitHub, so a PR merged or closed moments ago can still turn up as open
-    prs = [pr_from_node(node) for node in nodes if node and node.get("state", "OPEN") == "OPEN"]
-    return sorted(prs, key=lambda pr: (pr["repo"], pr["number"]))
+    return [node for node in nodes if node and node.get("state", "OPEN") == "OPEN"]
 
 
 def pr_from_node(node: dict) -> dict:
@@ -252,9 +260,6 @@ def pr_states(names: list[tuple[str, int]]) -> tuple[list[dict], list[str]]:
 # GitHub search allows at most five OR operators, so each search names this many issue keys
 KEYS_PER_SEARCH = 6
 
-ISSUE_PR_FIELDS = "... on PullRequest { ...PrFields headRefName body }"
-
-
 def issue_prs(keys: list[str], org: str | None = None) -> dict[str, list[dict]]:
     """The open PRs naming each issue key in their title, branch or body, by key, in one request;
     org, when given, limits the search to it. A PR naming several keys is under each."""
@@ -276,6 +281,21 @@ def issue_prs(keys: list[str], org: str | None = None) -> dict[str, list[dict]]:
         nodes = [node for i in range(len(chunks)) for node in data[f"s{i}"]["nodes"] if node]
     except (json.JSONDecodeError, KeyError, TypeError):
         raise click.ClickException("gh returned unreadable search results") from None
+    return prs_by_key(nodes, keys)
+
+
+def authored_issue_prs(keys: list[str], org: str | None = None) -> dict[str, list[dict]]:
+    """issue_prs for the PRs you opened only. It lists them once and matches the keys here, so the
+    cost doesn't grow with the number of keys."""
+    if not keys:
+        return {}
+    qualifier = "author:@me" + (f" org:{org}" if org else "")
+    search_query = PR_SEARCH.replace("... on PullRequest { ...PrFields }", ISSUE_PR_FIELDS)
+    return prs_by_key(search_nodes(qualifier, search_query), keys)
+
+
+def prs_by_key(nodes: list[dict], keys: list[str]) -> dict[str, list[dict]]:
+    """The nodes' PR rows under each of keys their title, branch or body names."""
     # search matches ADC-12 in ADC-123 too, so match each key as a whole word
     patterns = {key: re.compile(rf"\b{re.escape(key)}\b", re.IGNORECASE) for key in keys}
     found: dict[str, dict[str, dict]] = {}

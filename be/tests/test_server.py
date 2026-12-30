@@ -1502,8 +1502,6 @@ def test_workspace_git_reads_each_checkout_through_cmux(serve, monkeypatch, tmp_
 
 
 def test_workspace_jira_shows_only_my_prs_on_linked_issues(serve, tmp_path, monkeypatch):
-    from be.commands import pr as pr_cmd
-
     c, _, _, _ = serve
     monkeypatch.setenv("JIRA_URL", "https://x.atlassian.net")
     spaces = tmp_path / "spaces"
@@ -1514,8 +1512,7 @@ def test_workspace_jira_shows_only_my_prs_on_linked_issues(serve, tmp_path, monk
     trees = {"ACME-1": dict(ISSUES[0], children=[dict(i) for i in ISSUES[0]["children"]])}
     trees["ACME-12"] = dict(trees["ACME-1"]["children"][0], children=[])
     monkeypatch.setattr(jira, "feature_tree", lambda key: asked.append(key) or dict(trees[key]))
-    monkeypatch.setattr(github, "issue_prs", lambda keys, org=None: {"ACME-1": [PRS[1], PRS[0]]})
-    monkeypatch.setattr(pr_cmd, "authored_prs", lambda: [PRS[1]])
+    monkeypatch.setattr(github, "authored_issue_prs", lambda keys, org=None: {"ACME-1": [PRS[1]]})
     url = "/api/workspaces/acme-1-login/jira"
     # reading it never fetches PRs
     data = c.get(url).json()
@@ -1528,15 +1525,13 @@ def test_workspace_jira_shows_only_my_prs_on_linked_issues(serve, tmp_path, monk
     assert [row["key"] for row in data["rows"]] == ["ACME-1"]
     assert [p["number"] for p in data["rows"][0]["prs"]] == [1234]
     # a jira refresh keeps the PRs, without asking GitHub
-    monkeypatch.setattr(github, "issue_prs", lambda keys, org=None: pytest.fail("asked GitHub"))
+    monkeypatch.setattr(github, "authored_issue_prs", lambda keys, org=None: pytest.fail("asked GitHub"))
     again = c.get(f"{url}?refresh=true&part=jira").json()
     assert again["prs_fetched_at"] == data["prs_fetched_at"] and again["rows"][0]["prs"] == data["rows"][0]["prs"]
     assert c.get(url).json()["rows"] == again["rows"]
 
 
 def test_workspace_jql_links_issues(serve, tmp_path, monkeypatch):
-    from be.commands import pr as pr_cmd
-
     c, _, _, _ = serve
     monkeypatch.setenv("JIRA_URL", "https://x.atlassian.net")
     spaces = tmp_path / "spaces"
@@ -1550,8 +1545,7 @@ def test_workspace_jql_links_issues(serve, tmp_path, monkeypatch):
 
     monkeypatch.setattr(jira, "jql_search", jql_search)
     monkeypatch.setattr(jira, "jql_trees", lambda jql: [dict(ISSUES[0], children=[])])
-    monkeypatch.setattr(github, "issue_prs", lambda keys, org=None: {})
-    monkeypatch.setattr(pr_cmd, "authored_prs", lambda: [])
+    monkeypatch.setattr(github, "authored_issue_prs", lambda keys, org=None: {})
     ws.set_jql(spaces / "proj", " labels = x ")
     assert ws.read_manifest(spaces / "proj")["jql"] == "labels = x"
     with pytest.raises(click.ClickException, match="could not run the JQL"):

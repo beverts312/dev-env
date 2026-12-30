@@ -222,10 +222,9 @@ def workspace_prs(rows: list[dict]) -> None:
     tree as it was when GitHub can't be read."""
     nodes = tree_issues(rows)
     org, _ = config.resolve("work_org")
-    found = github.issue_prs([node["key"] for node in nodes], org or None) if nodes else {}
-    mine = {f"{p['repo']}#{p['number']}" for p in pr.authored_prs()} if nodes else set()
+    found = github.authored_issue_prs([node["key"] for node in nodes], org or None)
     for node in nodes:
-        node["prs"] = [pr_row(p, False) for p in found.get(node["key"], []) if f"{p['repo']}#{p['number']}" in mine]
+        node["prs"] = [pr_row(p, False) for p in found.get(node["key"], [])]
 
 
 def keep_prs(rows: list[dict], old: list[dict]) -> None:

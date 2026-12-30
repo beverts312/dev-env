@@ -462,6 +462,32 @@ def test_issue_prs(monkeypatch):
     assert github.issue_prs([]) == {} and len(calls) == 1
 
 
+def test_authored_issue_prs(monkeypatch):
+    def pr_node(number, title, branch="", body=""):
+        return {"number": number, "title": title, "headRefName": branch, "body": body, "repository": {"nameWithOwner": "a/b"}, "commits": {"nodes": []}}
+
+    pages = [
+        {"nodes": [pr_node(1, "fix [ADC-12]"), pr_node(2, "ADC-123 only")], "pageInfo": {"hasNextPage": True, "endCursor": "c1"}},
+        {"nodes": [pr_node(3, "x", branch="feat/adc-7-thing")], "pageInfo": {"hasNextPage": False}},
+    ]
+    calls = []
+
+    def run(cmd, **kw):
+        calls.append(cmd)
+        out = json.dumps({"data": {"search": pages[len(calls) - 1]}})
+        return subprocess.CompletedProcess(cmd, 0, stdout=out, stderr="")
+
+    monkeypatch.setattr(subprocess, "run", run)
+    # however many keys, only your PRs are paged through
+    keys = ["ADC-12", "ADC-7", *(f"SC-{n}" for n in range(200))]
+    found = github.authored_issue_prs(keys, "acme")
+    assert {k: [p["number"] for p in v] for k, v in found.items()} == {"ADC-12": [1], "ADC-7": [3]}
+    assert len(calls) == 2 and "after=c1" in calls[1]
+    assert calls[0][-1] == "q=is:pr is:open archived:false author:@me org:acme"
+    assert "headRefName body" in calls[0][4]
+    assert github.authored_issue_prs([]) == {} and len(calls) == 2
+
+
 def test_issue_prs_raises_on_failure(monkeypatch):
     monkeypatch.setattr(subprocess, "run", lambda cmd, **kw: subprocess.CompletedProcess(cmd, 1, stdout="", stderr="bad creds"))
     with pytest.raises(click.ClickException, match="bad creds"):
