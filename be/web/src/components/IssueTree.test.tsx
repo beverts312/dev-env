@@ -2,7 +2,7 @@ import { screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it } from 'vitest'
 
-import { IssueTree } from '@/components/IssueTree'
+import { IssueTree, OverdueIssues } from '@/components/IssueTree'
 import type { Issue, Pr } from '@/lib/api'
 import { mockApi, renderApp } from '@/test/render'
 
@@ -90,5 +90,24 @@ describe('IssueTree', () => {
     const link = await screen.findByRole('link', { name: 'summary ACME-1' })
     expect(link).toHaveAttribute('href', '/jira/ACME-1')
     expect(screen.queryByRole('link', { name: 'summary ACME-2' })).not.toBeInTheDocument()
+  })
+})
+
+describe('OverdueIssues', () => {
+  const rows = [
+    issue('ACME-1', {
+      mine: false,
+      due: '2000-01-01',
+      children: [issue('ACME-2', { due: '2000-02-01' }), issue('ACME-4', { due: '2999-01-01' })],
+    }),
+    issue('ACME-3', { due: '2000-03-01', category: 'done' }),
+  ]
+
+  it('lists only your unfinished issues past their due date', async () => {
+    mockApi({ ...routes, 'GET /tables/jira': { ...routes['GET /tables/jira'], rows } })
+    renderApp(<OverdueIssues />)
+    expect(await screen.findByText('summary ACME-2')).toBeInTheDocument()
+    expect(screen.getByText('due 2000-02-01')).toBeInTheDocument()
+    for (const key of ['ACME-1', 'ACME-3', 'ACME-4']) expect(screen.queryByText(`summary ${key}`)).not.toBeInTheDocument()
   })
 })

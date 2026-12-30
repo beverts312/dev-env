@@ -12,7 +12,7 @@ import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { useAction, useTable } from '@/hooks/queries'
 import { api, prName, type Issue, type Pr } from '@/lib/api'
-import { CHECK_STYLES, STATUS_STYLES, countTree, filterTree, useTreePicks, type ShownIssue, type TreePicks } from '@/lib/filters'
+import { CHECK_STYLES, STATUS_STYLES, countTree, filterTree, isOverdue, overdueIssues, useTreePicks, type ShownIssue, type TreePicks } from '@/lib/filters'
 import { usePersistent } from '@/lib/store'
 import { cn } from '@/lib/utils'
 
@@ -77,6 +77,18 @@ export function IssueTree() {
         <IssueList shown={shown} />
       )}
       {filing && <CloudIssueDialog onClose={() => setFiling(false)} />}
+    </TableSection>
+  )
+}
+
+// Your Jira issues past their due date, whatever the tree's filters say; nothing when there are none
+export function OverdueIssues() {
+  const data = useTable('jira')
+  const shown = useMemo(() => overdueIssues(data.data?.rows ?? []), [data.data?.rows])
+  if (!shown.length) return null
+  return (
+    <TableSection id="overdue" title="overdue" shown={shown.length} updated={data.data?.fetched_at}>
+      <IssueList shown={shown} />
     </TableSection>
   )
 }
@@ -245,6 +257,11 @@ function IssueNode({
           </Link>
         ) : (
           <span className="truncate">{issue.summary}</span>
+        )}
+        {isOverdue(issue) && (
+          <Badge variant="destructive" className="shrink-0">
+            due {issue.due}
+          </Badge>
         )}
         {issue.workspace && (
           <Badge variant="outline" className="shrink-0" title={`workspace ${issue.workspace}`}>

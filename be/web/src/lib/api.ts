@@ -35,6 +35,8 @@ export type Issue = {
   parent: string
   parent_type: string
   parent_summary: string
+  // the due date as YYYY-MM-DD, or ""; missing from trees kept before it was read
+  due?: string
   mine: boolean
   url: string
   project: string

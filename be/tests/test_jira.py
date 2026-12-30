@@ -78,8 +78,8 @@ def test_in_progress_issues_pages(monkeypatch):
 
     monkeypatch.setattr(urllib.request, "urlopen", urlopen)
     assert jira.in_progress_issues() == [
-        {"key": "ACME-2", "type": "Story", "summary": "Two", "status": "", "category": "", "assignee": "", "parent": "ACME-9", "parent_type": "Epic", "parent_summary": "Nine"},
-        {"key": "ACME-1", "type": "", "summary": "One", "status": "", "category": "", "assignee": "", "parent": "", "parent_type": "", "parent_summary": ""},
+        {"key": "ACME-2", "type": "Story", "summary": "Two", "status": "", "category": "", "assignee": "", "parent": "ACME-9", "parent_type": "Epic", "parent_summary": "Nine", "due": ""},
+        {"key": "ACME-1", "type": "", "summary": "One", "status": "", "category": "", "assignee": "", "parent": "", "parent_type": "", "parent_summary": "", "due": ""},
     ]
     assert seen[0].startswith("https://x.atlassian.net/rest/api/3/search/jql?jql=assignee")
     assert "statusCategory" in urllib.parse.unquote_plus(seen[0])
@@ -178,7 +178,7 @@ def test_issue_tree_skips_children_without_in_progress(monkeypatch):
 
 
 def jira_issue(key):
-    return {"key": key, "type": "Story", "summary": key, "status": "", "category": "", "assignee": "", "parent": "", "parent_type": "", "parent_summary": ""}
+    return {"key": key, "type": "Story", "summary": key, "status": "", "category": "", "assignee": "", "parent": "", "parent_type": "", "parent_summary": "", "due": ""}
 
 
 ISSUES = [
@@ -321,6 +321,7 @@ STORY = {
     "parent": "ACME-4",
     "parent_type": "Epic",
     "parent_summary": "Whole",
+    "due": "",
 }
 
 

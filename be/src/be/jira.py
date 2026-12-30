@@ -97,7 +97,7 @@ def assign_to_me(key: str) -> str:
 IN_PROGRESS_JQL = 'assignee = currentUser() AND statusCategory = "In Progress" ORDER BY updated DESC'
 # everything assigned to you that isn't done, for the page's tree
 ASSIGNED_JQL = "assignee = currentUser() AND statusCategory != Done ORDER BY updated DESC"
-SEARCH_FIELDS = "summary,issuetype,parent,status,assignee"
+SEARCH_FIELDS = "summary,issuetype,parent,status,assignee,duedate"
 # Jira's status category keys: To Do is "new", In Progress is "indeterminate"
 IN_PROGRESS = "indeterminate"
 
@@ -128,6 +128,7 @@ def issue_row(issue: dict) -> dict:
         "parent": parent.get("key") or "",
         "parent_type": (parent_fields.get("issuetype") or {}).get("name") or "",
         "parent_summary": parent_fields.get("summary") or "",
+        "due": fields.get("duedate") or "",
     }
 
 
@@ -135,8 +136,8 @@ def search(jql: str, limit: int = 0) -> list[dict]:
     """Every issue jql matches, in its order; JiraError when there are more than limit (0 for no limit).
 
     Each is {"key", "type", "summary", "status", "category", "assignee", "parent",
-    "parent_type", "parent_summary"}; category is the status category's key, assignee
-    is a display name, and the parent fields are "" when there is no parent.
+    "parent_type", "parent_summary", "due"}; category is the status category's key, assignee
+    is a display name, due is YYYY-MM-DD or "", and the parent fields are "" when there is no parent.
     """
     issues: list[dict] = []
     token = None

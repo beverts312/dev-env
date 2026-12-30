@@ -1,4 +1,5 @@
 import { prName, type Issue, type Pr, type PrViewId } from '@/lib/api'
+import { localDay } from '@/lib/days'
 import { usePersistent } from '@/lib/store'
 
 // the PR tables' filters, defaulting to what `pr ls` shows: passing checks, not drafts, not by Renovate.
@@ -94,4 +95,16 @@ export function filterTree(issues: Issue[], picks: TreePicks): ShownIssue[] {
 
 export function countTree(issues: { children: unknown[] }[]): number {
   return issues.reduce((n, issue) => n + 1 + countTree(issue.children as { children: unknown[] }[]), 0)
+}
+
+// whether the issue's due date has passed and it isn't done
+export const isOverdue = (issue: Issue) => !!issue.due && issue.category !== 'done' && issue.due < localDay(new Date())
+
+// your overdue issues from anywhere in the tree, the longest overdue first, each on its own
+export function overdueIssues(issues: Issue[]): ShownIssue[] {
+  const all = (nodes: Issue[]): Issue[] => nodes.flatMap((i) => [i, ...all(i.children)])
+  return all(issues)
+    .filter((i) => i.mine && isOverdue(i))
+    .sort((a, b) => a.due!.localeCompare(b.due!))
+    .map((i) => ({ issue: { ...i, prs: [], children: [] }, context: false, children: [] }))
 }
