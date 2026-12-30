@@ -1,6 +1,7 @@
 import importlib.util
 import json
 import shlex
+import subprocess
 from pathlib import Path
 
 import click
@@ -319,6 +320,37 @@ def test_remote_command_runs_a_login_shell_in_tmux():
     assert remote[3] == (
         "cd ~/'code/a b'; command -v tmux >/dev/null && exec tmux new-session -A -s my-proj; exec \"$SHELL\" -l"
     )
+
+
+@pytest.mark.parametrize("attached,session", [("", "p-2"), ("p-2 1\np-3 0", "p-3"), ("p-2 1\np-3 2", "p-4")])
+def test_an_extra_remote_pane_takes_the_first_free_session(tmp_path, attached, session):
+    remote = shlex.split(ws.remote_command("p", "box", extra=True))[4]
+    script = shlex.split(remote)[3].split("; exec \"$SHELL\"")[0]
+    fake = tmp_path / "tmux"
+    fake.write_text(f'#!/bin/sh\n[ "$1" = list-sessions ] && printf "%s\\n" {shlex.quote(attached)} || echo "$4"\n')
+    fake.chmod(0o755)
+    env = {"PATH": f"{tmp_path}:/usr/bin:/bin"}
+    ran = subprocess.run(["sh", "-c", script], env=env, capture_output=True, text=True)
+    assert ran.stdout.strip() == session
+
+
+def test_remote_pane_splits_the_first_shell(tmp_path, monkeypatch):
+    from be import cmux
+
+    ws.write_manifest(tmp_path, "d", [], type="remote", host="me@box", remote_dir="/srv", tmux=False)
+    panes = []
+    monkeypatch.setattr(ws, "open_root", lambda root, **kw: None)
+    monkeypatch.setattr(cmux, "start", lambda: "cmux")
+    monkeypatch.setattr(cmux, "find_workspace", lambda binary, name: "ws_1")
+    monkeypatch.setattr(cmux, "leftmost_pane", lambda binary, workspace: "pane_1")
+    monkeypatch.setattr(cmux, "new_pane", lambda *args, **kw: panes.append((args, kw)))
+    ws.remote_pane(tmp_path)
+
+    (args, kw), = panes
+    assert args[1] == "ws_1" and "me@box" in args[2] and "cd /srv" in args[2] and kw == {"pane": "pane_1"}
+    ws.write_manifest(tmp_path, "d", [])
+    with pytest.raises(click.ClickException, match="not a remote workspace"):
+        ws.remote_pane(tmp_path)
 
 
 def test_remote_command_without_tmux_or_a_dir():

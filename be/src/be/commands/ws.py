@@ -842,11 +842,13 @@ def build_layout(root: Path, extra_dirs: list[Path], model: str = "", links: lis
     return with_terminal(top, root)
 
 
-def remote_command(name: str, host: str, remote_dir: str = "", tmux: bool = True) -> str:
+def remote_command(name: str, host: str, remote_dir: str = "", tmux: bool = True, extra: bool = False) -> str:
     """The ssh command for a remote workspace's shell: a login shell on host, in remote_dir.
 
     With tmux, it attaches to the session called after the workspace, or starts it, so what runs
-    there outlives the connection; a host without tmux gets a plain shell.
+    there outlives the connection; a host without tmux gets a plain shell. An extra pane takes the
+    first of NAME-2, NAME-3, ... that nothing is attached to, so it doesn't mirror another pane
+    and one that was closed is picked up again.
     """
     steps = []
     if remote_dir:
@@ -859,13 +861,38 @@ def remote_command(name: str, host: str, remote_dir: str = "", tmux: bool = True
     if tmux:
         # tmux doesn't allow . or : in a session name
         session = re.sub(r"[^A-Za-z0-9_-]", "-", name)
-        steps.append(f"command -v tmux >/dev/null && exec tmux new-session -A -s {shlex.quote(session)}")
+        attach = f"exec tmux new-session -A -s {shlex.quote(session)}"
+        if extra:
+            # sh, as the login shell may not have this loop syntax; session is safe unquoted
+            loop = (
+                "n=2; while tmux list-sessions -F '#{session_name} #{session_attached}' 2>/dev/null"
+                f' | grep -q "^{session}-$n [1-9]"; do n=$((n+1)); done; exec tmux new-session -A -s "{session}-$n"'
+            )
+            attach = f"exec sh -c {shlex.quote(loop)}"
+        steps.append(f"command -v tmux >/dev/null && {attach}")
     steps.append('exec "$SHELL" -l')
     # a login shell, so PATH has what an interactive login would, such as Homebrew's tmux
     script = shlex.quote("; ".join(steps))
     remote = f'exec "$SHELL" -lc {script}'
     # a host may lack the terminfo entry for a local TERM such as xterm-ghostty, and tmux then fails
     return f"TERM=xterm-256color ssh -t {shlex.quote(clean_host(host))} {shlex.quote(remote)}"
+
+
+def remote_pane(root: Path, window: str | None = None) -> None:
+    """Open remote workspace root and add another ssh shell, to the right of its first one."""
+    details = workspace_details(root)
+    if details["type"] != "remote":
+        raise click.ClickException(f"{root.name} is not a remote workspace")
+    command = remote_command(
+        root.name, details.get("host", ""), details.get("remote_dir", ""), details.get("tmux", True), extra=True
+    )
+    open_root(root, window=window)
+    binary = cmux.start()
+    name = cmux_name(root)
+    workspace = cmux.find_workspace(binary, name)
+    if workspace is None:
+        raise click.ClickException(f"could not find the open cmux workspace {name}")
+    cmux.new_pane(binary, workspace, command, str(root), pane=cmux.leftmost_pane(binary, workspace))
 
 
 def build_remote_layout(root: Path, command: str, links: list[tuple[str, str]] = ()) -> dict:
@@ -1140,6 +1167,14 @@ def edit_workspace(
 def open_workspace(name: str, parent: str | None, model: str, window: str | None) -> None:
     """Open workspace NAME in cmux, with Claude in the main pane."""
     open_root(workspace_root(name, parent), model, window)
+
+
+@ws.command(name="pane")
+@click.argument("name", required=False)
+@config.option("ws.dir", "--dir", "parent", help="Parent directory for a relative NAME (default: current directory).")
+def pane_workspace(name: str | None, parent: str | None) -> None:
+    """Add another ssh shell to remote workspace NAME (default: the current directory)."""
+    remote_pane(workspace_root(name, parent) if name else Path.cwd())
 
 
 @ws.command(name="link")

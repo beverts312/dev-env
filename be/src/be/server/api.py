@@ -468,6 +468,21 @@ def open_workspace(name: str, request: Request) -> dict:
     return {"message": f"opened {name}"}
 
 
+@router.post("/workspaces/{name}/pane")
+def open_remote_pane(name: str, request: Request) -> dict:
+    """Add another ssh shell to a remote workspace, as `ws pane` does."""
+    valid_name(name)
+    with state(request).lock:
+        try:
+            window, _ = config.resolve("cmux.window")
+            ws.remote_pane(find_workspace(name), window=window)
+        except click.ClickException as e:
+            log.warning("opening an ssh pane in %s failed: %s", name, e.format_message())
+            raise ActionFailed(f"{name}: {e.format_message()}") from e
+    log.info("opened an ssh pane in %s", name)
+    return {"message": f"opened an ssh pane in {name}"}
+
+
 @router.post("/workspaces/{name}/vscode")
 def open_vscode(name: str) -> dict:
     """Open a workspace directory in ws.dir in VS Code."""

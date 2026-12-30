@@ -110,6 +110,13 @@ other than letters, digits, `-` and `_` become `-`), so what's running survives 
 connection: open the workspace again to reattach. A host without tmux gets a plain shell. Without
 an ssh key on the host, `ssh` asks for the password in the pane; `ssh-copy-id user@host` stops that.
 
+`be ws pane [NAME]` adds another ssh shell beside the first, starting in `remote_dir`, and opens the
+workspace first if it isn't open. Without `NAME` it uses the current directory, so it works as is
+from the workspace's local terminal. The workspace's page has an **ssh pane** button that does the
+same. With tmux, each extra pane has its own session (`NAME-2`, `NAME-3`, ...), and a new pane
+reattaches to one that nothing is attached to. An existing session stays in the directory it was in,
+so a changed `remote_dir` applies to new sessions only.
+
 ### Browser profiles
 
 `browser_profile` in `workspace.yml` names a cmux browser profile (or gives its id). `be` makes it

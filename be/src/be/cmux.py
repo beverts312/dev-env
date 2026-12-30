@@ -279,13 +279,14 @@ def show_workspace(cmux: str, workspace: str) -> None:
     raise_cmux()
 
 
-def new_pane(cmux: str, workspace: str, command: str, cwd: str) -> None:
-    """Split a focused terminal pane running command in cwd off to the right of workspace."""
+def new_pane(cmux: str, workspace: str, command: str, cwd: str, pane: str | None = None) -> None:
+    """Split a focused terminal pane running command in cwd off to the right of pane, by default
+    workspace's focused one."""
     panes = run_json(cmux, ["pane", "list", "--workspace", workspace], f"list the panes of {workspace}")
     if not panes:
         raise click.ClickException(f"cmux workspace {workspace} has no panes")
-    last = next((p for p in panes if p.get("focused")), panes[-1])
-    created = run_json(cmux, ["pane", last["id"], "split", "--right", "--focus"], f"open a pane in cmux workspace {workspace}")
+    pane = pane or next((p for p in panes if p.get("focused")), panes[-1])["id"]
+    created = run_json(cmux, ["pane", pane, "split", "--right", "--focus"], f"open a pane in cmux workspace {workspace}")
     fill_pane(cmux, created, {"type": "terminal", "cwd": cwd, "command": command}, None)
 
 

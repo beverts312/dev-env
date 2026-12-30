@@ -387,6 +387,7 @@ export const api = {
   pinnedWorkspaces: () => request<{ dirs: string[] }>('GET', '/workspaces/pinned'),
   setPinnedWorkspaces: (dirs: string[]) => request<{ dirs: string[] }>('PUT', '/workspaces/pinned', { dirs }),
   openWorkspace: (name: string) => request<Done>('POST', `/workspaces/${segment(name)}/open`),
+  openRemotePane: (name: string) => request<Done>('POST', `/workspaces/${segment(name)}/pane`),
   shortcuts: () => request<{ shortcuts: Shortcut[]; error: string | null }>('GET', '/shortcuts'),
   runShortcut: (name: string) => request<Done>('POST', `/shortcuts/${segment(name)}/run`),
   openUrl: (url: string, tab = false) => request<Done>('POST', '/open-url', { url, tab }),

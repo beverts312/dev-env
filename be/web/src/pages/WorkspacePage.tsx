@@ -1,5 +1,5 @@
 import { Fragment, useMemo, useState } from 'react'
-import { ArrowLeft, Code, ExternalLink, FolderOpen, MessagesSquare, Pencil, RefreshCw } from 'lucide-react'
+import { ArrowLeft, Code, ExternalLink, FolderOpen, MessagesSquare, Pencil, RefreshCw, SquareTerminal } from 'lucide-react'
 import { Link, useParams } from 'react-router'
 
 import { Age } from '@/components/Age'
@@ -49,6 +49,7 @@ export function WorkspacePage() {
   const git = useGit()[name]
   const open = useAction(api.openWorkspace)
   const vscode = useAction(api.openVscode)
+  const pane = useAction(api.openRemotePane)
   const [picks, setPicks] = useTreePicks('workspace')
   const [editing, setEditing] = useState(false)
   const [sessions, setSessions] = useState(false)
@@ -75,6 +76,12 @@ export function WorkspacePage() {
         {workspace?.issue_name && <span className="truncate text-muted-foreground">{workspace.issue_name}</span>}
         {agent && <Badge variant="secondary">{AGENT_LABEL[agent.state]}</Badge>}
         <div className="ml-auto flex gap-1">
+          {workspace?.type === 'remote' && (
+            <Button size="xs" variant="outline" onClick={() => pane.mutate([name])}>
+              <SquareTerminal />
+              ssh pane
+            </Button>
+          )}
           <Button size="xs" variant="outline" onClick={() => vscode.mutate([name])}>
             <Code />
             vscode
