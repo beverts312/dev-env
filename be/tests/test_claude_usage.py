@@ -29,6 +29,11 @@ def test_parse():
     assert out["raw"] == TEXT
 
 
+def test_parse_elapsed():
+    out = claude_usage.parse("Current session: 7% used · 1h 45m of 5h · resets Dec 30 at 8:10pm (America/Denver)")
+    assert out["limits"] == [{"label": "Current session", "percent": 7, "resets": "Dec 30 at 8:10pm (America/Denver)"}]
+
+
 def test_parse_without_limits():
     out = claude_usage.parse("You are using an API key")
     assert out["limits"] == []

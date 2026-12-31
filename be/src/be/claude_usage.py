@@ -12,8 +12,9 @@ import click
 # /usage runs locally in print mode: no turn, no tokens
 CMD = ["claude", "-p", "/usage", "--output-format", "json"]
 
-# e.g. "Current week (all models): 18% used · resets Oct 30 at 10:59am (America/Denver)"
-LIMIT = re.compile(r"^(.+?): (\d+)% used · resets (.+)$")
+# e.g. "Current week (all models): 18% used · day 6 of 7 · resets Oct 30 at 10:59am (America/Denver)"
+# the elapsed part in the middle isn't on every line or in every Claude Code version
+LIMIT = re.compile(r"^(.+?): (\d+)% used(?: · .+?)? · resets (.+)$")
 
 
 def fetch() -> str:
